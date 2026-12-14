@@ -419,10 +419,14 @@ int favWords(){
             found_data =1;
             printf("Do you want to (favorite/unfavorite) word?(f/u):>>");
             scanf("%9s",user_choice);
-            
+            int defIndex = strlen(def);
 
             if(user_choice[0] == 'F' || user_choice[0] == 'f'){
                 // ‌add fav word in favorite.txt
+                if(strcmp(&def[defIndex - 5],"(fav)") == 0){
+                    printf("You added already favorite list!");
+                    return -1;
+                }
                 fprintf(fav_fptr,"%d|%s|%s (fav)\n",id,word,def);
                 printf("You word have been added in fav list!\n");
              }else if(user_choice[0] == 'U' || user_choice[0] == 'u'){
