@@ -1,29 +1,20 @@
+// main.cpp (完全日本語版 - 学生管理システム)
 #define _CRT_SECURE_NO_WARNINGS
 #include "DxLib.h"
 #include "auth.h"
 #include "books.h"
 #include "todo.h"
 #include "gpa.h"
+#include "dictionary.h"
+#include <stdio.h>
+#include <string.h>
 
-
-/* Student Management System - Complete Integrated Version */
+/* 学生管理システム - 日本語版（本日: 2026/12/14） */
 
 #define SCREEN_W 1280
 #define SCREEN_H 720
 
-#define COLOR_BG       GetColor(8, 17, 42)
-#define COLOR_PANEL    GetColor(15, 31, 66)
-#define COLOR_CARD     GetColor(20, 40, 82)
-#define COLOR_BORDER   GetColor(40, 75, 135)
-#define COLOR_WHITE    GetColor(240, 245, 255)
-#define COLOR_MUTED    GetColor(155, 177, 210)
-#define COLOR_BLUE     GetColor(20, 110, 245)
-#define COLOR_GREEN    GetColor(0, 190, 135)
-#define COLOR_ORANGE   GetColor(245, 155, 40)
-#define COLOR_PURPLE   GetColor(155, 80, 240)
-#define COLOR_RED      GetColor(235, 65, 85)
-#define COLOR_CYAN     GetColor(0, 200, 210)
-
+// 画面遷移用の列挙型
 enum Screen {
     HOME,
     TODO,
@@ -34,6 +25,7 @@ enum Screen {
     REGISTER
 };
 
+// サイドバーのメニュー項目構造体
 typedef struct {
     int x, y, w, h;
     const char* text;
@@ -41,106 +33,372 @@ typedef struct {
     int screen;
 } MenuItem;
 
-// Global Variables
+// 画面全体のカラーパレット
+static unsigned int C_BG, C_PANEL, C_CARD, C_BORDER, C_WHITE, C_MUTED;
+static unsigned int C_BLUE, C_GREEN, C_ORANGE, C_PURPLE, C_RED, C_CYAN, C_YELLOW;
+
+/* -------------------------------------------------------------------------
+ * 関数名: InitPalette
+ * 処理内容: ダークネイビー基調のUIカラーを初期化する（DxLib_Init後に呼ぶ）
+ * ------------------------------------------------------------------------- */
+static void InitPalette(void) {
+    C_BG = GetColor(8, 17, 42);
+    C_PANEL = GetColor(15, 31, 66);
+    C_CARD = GetColor(20, 40, 82);
+    C_BORDER = GetColor(40, 75, 135);
+    C_WHITE = GetColor(240, 245, 255);
+    C_MUTED = GetColor(155, 177, 210);
+    C_BLUE = GetColor(20, 110, 245);
+    C_GREEN = GetColor(0, 190, 135);
+    C_ORANGE = GetColor(245, 155, 40);
+    C_PURPLE = GetColor(155, 80, 240);
+    C_RED = GetColor(235, 65, 85);
+    C_CYAN = GetColor(0, 200, 210);
+    C_YELLOW = GetColor(250, 205, 50);
+}
+
+// 検索条件・選択中の単語・ステータス表示用グローバル変数
 char bookSearchQuery[50] = "";
 char todoSearchQuery[50] = "";
-char statusMsg[100] = "Ready.";
+char dictSearchQuery[50] = "";
+int selectedDictIndex = 0;
+char statusMsg[120] = "準備完了（2026/12/14）";
 
-// Auth Session & Input Variables
-bool isLoggedIn = false;
-char loggedInUser[50] = "";
+// ログイン・新規登録フォームの入力バッファ
 char inputUser[50] = "";
 char inputPass[50] = "";
 char inputConfirmPass[50] = "";
-char authMsg[100] = "";
-unsigned int authMsgColor = 0;
 
-/* ==================== INPUT HELPER FUNCTIONS ==================== */
-void ClearDxKeyBuffer() {
-    while (ProcessMessage() == 0 && CheckHitKeyAll() != 0) {
+/* ==================== 入力補助関数 ==================== */
+
+/* Enterキーが押し続けられている間待機し、次の画面へ誤って確定しないようにする */
+void ClearDxKeyBuffer(void) {
+    ClearInputCharBuf();
+    while (ProcessMessage() == 0 && CheckHitKey(KEY_INPUT_RETURN) != 0) {
         WaitTimer(10);
     }
-    ClearInputCharBuf();
 }
 
-void InputTextDx(const char* prompt, char* buffer, int maxLen) {
-    ClearDxKeyBuffer();
-    int x = 390, y = 290;
-    DrawBox(x, y, x + 500, y + 120, GetColor(10, 20, 45), TRUE);
-    DrawBox(x, y, x + 500, y + 120, COLOR_CYAN, FALSE);
-    DrawString(x + 20, y + 20, prompt, COLOR_WHITE);
-    DrawBox(x + 20, y + 55, x + 480, y + 90, COLOR_CARD, TRUE);
-    ScreenFlip();
-
-    KeyInputString(x + 30, y + 63, maxLen, buffer, FALSE);
-    ClearDxKeyBuffer();
+/* 左クリックが離されるまで待機する */
+void WaitMouseRelease(void) {
+    while (ProcessMessage() == 0 && (GetMouseInput() & MOUSE_INPUT_LEFT) != 0) {
+        WaitTimer(10);
+    }
 }
 
-int InputNumberDx(const char* prompt, int minVal, int maxVal) {
-    ClearDxKeyBuffer();
-    int x = 390, y = 290;
-    DrawBox(x, y, x + 500, y + 120, GetColor(10, 20, 45), TRUE);
-    DrawBox(x, y, x + 500, y + 120, COLOR_CYAN, FALSE);
-    DrawString(x + 20, y + 20, prompt, COLOR_WHITE);
-    DrawBox(x + 20, y + 55, x + 480, y + 90, COLOR_CARD, TRUE);
-    ScreenFlip();
-
-    int val = KeyInputNumber(x + 30, y + 63, maxVal, minVal, FALSE);
-    ClearDxKeyBuffer();
-    return val;
-}
-
-/* ==================== UI HELPER FUNCTIONS ==================== */
-int IsInside(int mx, int my, int x, int y, int w, int h)
+/* 座標 (mx, my) が矩形 (x, y, w, h) の内側にあるか判定する */
+bool IsInside(int mx, int my, int x, int y, int w, int h)
 {
     return mx >= x && mx <= x + w &&
         my >= y && my <= y + h;
 }
 
+static int gActiveAuthScreen = LOGIN;
+static int gActiveAuthField = 0;
+
+void DrawHeader(void);
+void DrawAuthScreen(int screen, int activeField);
+
+/* 認証画面の入力中に画面を再描画するコールバック */
+static void RedrawAuthCallback(int activeField) {
+    ClearDrawScreen();
+    DrawBox(0, 0, SCREEN_W, SCREEN_H, C_BG, TRUE);
+    DrawHeader();
+    DrawAuthScreen(gActiveAuthScreen, activeField);
+    ScreenFlip();
+}
+
+/* -------------------------------------------------------------------------
+ * 関数名: ReadLineDx
+ * 処理内容: ログイン・登録画面の入力欄で文字入力・バックスペース・Enter確定・
+ *           枠外クリック／ESCキャンセルを処理する
+ * ------------------------------------------------------------------------- */
+void ReadLineDx(char* buffer, int maxLen, bool masked,
+    void (*redrawFn)(int), int redrawArg,
+    int focusX, int focusY, int focusW, int focusH,
+    bool* outCancelled)
+{
+    (void)masked;
+    if (outCancelled) *outCancelled = false;
+
+    int len = (int)strlen(buffer);
+    if (len >= maxLen) {
+        len = maxLen - 1;
+        buffer[len] = '\0';
+    }
+
+    ClearInputCharBuf();
+    while (ProcessMessage() == 0 && CheckHitKey(KEY_INPUT_RETURN) != 0) {
+        WaitTimer(10);
+    }
+
+    int prevMouseLeft = (GetMouseInput() & MOUSE_INPUT_LEFT) != 0;
+    int prevBackspace = 0;
+
+    while (ProcessMessage() == 0) {
+        int mx, my;
+        GetMousePoint(&mx, &my);
+        int nowMouseLeft = (GetMouseInput() & MOUSE_INPUT_LEFT) != 0;
+        bool mouseClicked = nowMouseLeft && !prevMouseLeft;
+        prevMouseLeft = nowMouseLeft;
+
+        // 入力枠の外をクリックしたらキャンセル扱いにして戻る
+        if (mouseClicked && !IsInside(mx, my, focusX, focusY, focusW, focusH)) {
+            WaitMouseRelease();
+            ClearInputCharBuf();
+            if (outCancelled) *outCancelled = true;
+            return;
+        }
+
+        char ch = GetInputChar(TRUE);
+        while (ch != 0) {
+            if (ch == '\r' || ch == '\n') {
+                buffer[len] = '\0';
+                ClearDxKeyBuffer();
+                return;
+            }
+            else if (ch == '\b') {
+                if (len > 0) {
+                    len--;
+                    buffer[len] = '\0';
+                }
+            }
+            else if ((unsigned char)ch >= 32) {
+                if (len < maxLen) {
+                    buffer[len++] = ch;
+                    buffer[len] = '\0';
+                }
+            }
+            ch = GetInputChar(TRUE);
+        }
+
+        int nowBackspace = CheckHitKey(KEY_INPUT_BACK) != 0;
+        if (nowBackspace && !prevBackspace && len > 0) {
+            len--;
+            buffer[len] = '\0';
+        }
+        prevBackspace = nowBackspace;
+
+        if (CheckHitKey(KEY_INPUT_RETURN) != 0) {
+            buffer[len] = '\0';
+            ClearDxKeyBuffer();
+            return;
+        }
+
+        if (CheckHitKey(KEY_INPUT_ESCAPE) != 0) {
+            ClearInputCharBuf();
+            if (outCancelled) *outCancelled = true;
+            return;
+        }
+
+        if (redrawFn != NULL) {
+            redrawFn(redrawArg);
+        }
+        WaitTimer(16);
+    }
+}
+
+/* -------------------------------------------------------------------------
+ * 関数名: InputTextDx
+ * 処理内容: 中央に文字入力ダイアログを表示する（Enterで確定、枠外/ESCで取消）
+ * ------------------------------------------------------------------------- */
+bool InputTextDx(const char* prompt, char* buffer, int maxLen) {
+    buffer[0] = '\0';
+    ClearInputCharBuf();
+    while (ProcessMessage() == 0 && CheckHitKey(KEY_INPUT_RETURN) != 0) {
+        WaitTimer(10);
+    }
+
+    int prevMouseLeft = (GetMouseInput() & MOUSE_INPUT_LEFT) != 0;
+    int boxX = 390, boxY = 290, boxW = 500, boxH = 120;
+
+    while (ProcessMessage() == 0) {
+        int mx, my;
+        GetMousePoint(&mx, &my);
+        int nowMouseLeft = (GetMouseInput() & MOUSE_INPUT_LEFT) != 0;
+        bool mouseClicked = nowMouseLeft && !prevMouseLeft;
+        prevMouseLeft = nowMouseLeft;
+
+        if (mouseClicked && !IsInside(mx, my, boxX, boxY, boxW, boxH)) {
+            WaitMouseRelease();
+            ClearInputCharBuf();
+            buffer[0] = '\0';
+            return false;
+        }
+
+        char ch = GetInputChar(TRUE);
+        int len = (int)strlen(buffer);
+        while (ch != 0) {
+            if (ch == '\r' || ch == '\n') {
+                buffer[len] = '\0';
+                ClearDxKeyBuffer();
+                return true;
+            }
+            else if (ch == '\b') {
+                if (len > 0) {
+                    len--;
+                    buffer[len] = '\0';
+                }
+            }
+            else if ((unsigned char)ch >= 32 && len < maxLen) {
+                buffer[len++] = ch;
+                buffer[len] = '\0';
+            }
+            ch = GetInputChar(TRUE);
+        }
+
+        if (CheckHitKey(KEY_INPUT_RETURN) != 0) {
+            ClearDxKeyBuffer();
+            return true;
+        }
+
+        if (CheckHitKey(KEY_INPUT_ESCAPE) != 0) {
+            ClearInputCharBuf();
+            buffer[0] = '\0';
+            return false;
+        }
+
+        ClearDrawScreen();
+        DrawBox(0, 0, SCREEN_W, SCREEN_H, C_BG, TRUE);
+        DrawHeader();
+        DrawBox(boxX, boxY, boxX + boxW, boxY + boxH, GetColor(10, 20, 45), TRUE);
+        DrawBox(boxX, boxY, boxX + boxW, boxY + boxH, C_CYAN, FALSE);
+        DrawString(boxX + 20, boxY + 18, prompt, C_WHITE);
+        DrawBox(boxX + 20, boxY + 50, boxX + 480, boxY + 84, C_CARD, TRUE);
+        DrawString(boxX + 30, boxY + 59, buffer, C_WHITE);
+        DrawString(boxX + 20, boxY + 92, "Enter: 確定  |  枠外クリックまたはESC: キャンセル", C_MUTED);
+        ScreenFlip();
+        WaitTimer(16);
+    }
+    return false;
+}
+
+/* -------------------------------------------------------------------------
+ * 関数名: InputNumberDx
+ * 処理内容: [minVal, maxVal] の範囲で数値入力ダイアログを表示する
+ * ------------------------------------------------------------------------- */
+bool InputNumberDx(const char* prompt, int minVal, int maxVal, int* outVal) {
+    char numBuf[32] = "";
+    ClearInputCharBuf();
+    while (ProcessMessage() == 0 && CheckHitKey(KEY_INPUT_RETURN) != 0) {
+        WaitTimer(10);
+    }
+
+    int prevMouseLeft = (GetMouseInput() & MOUSE_INPUT_LEFT) != 0;
+    int boxX = 390, boxY = 290, boxW = 500, boxH = 120;
+
+    while (ProcessMessage() == 0) {
+        int mx, my;
+        GetMousePoint(&mx, &my);
+        int nowMouseLeft = (GetMouseInput() & MOUSE_INPUT_LEFT) != 0;
+        bool mouseClicked = nowMouseLeft && !prevMouseLeft;
+        prevMouseLeft = nowMouseLeft;
+
+        if (mouseClicked && !IsInside(mx, my, boxX, boxY, boxW, boxH)) {
+            WaitMouseRelease();
+            ClearInputCharBuf();
+            return false;
+        }
+
+        char ch = GetInputChar(TRUE);
+        int len = (int)strlen(numBuf);
+        while (ch != 0) {
+            if (ch == '\r' || ch == '\n') {
+                ClearDxKeyBuffer();
+                int val = (len > 0) ? atoi(numBuf) : minVal;
+                if (val < minVal) val = minVal;
+                if (val > maxVal) val = maxVal;
+                if (outVal) *outVal = val;
+                return true;
+            }
+            else if (ch == '\b') {
+                if (len > 0) {
+                    len--;
+                    numBuf[len] = '\0';
+                }
+            }
+            else if (ch >= '0' && ch <= '9' && len < 15) {
+                numBuf[len++] = ch;
+                numBuf[len] = '\0';
+            }
+            ch = GetInputChar(TRUE);
+        }
+
+        if (CheckHitKey(KEY_INPUT_RETURN) != 0) {
+            ClearDxKeyBuffer();
+            int val = (len > 0) ? atoi(numBuf) : minVal;
+            if (val < minVal) val = minVal;
+            if (val > maxVal) val = maxVal;
+            if (outVal) *outVal = val;
+            return true;
+        }
+
+        if (CheckHitKey(KEY_INPUT_ESCAPE) != 0) {
+            ClearInputCharBuf();
+            return false;
+        }
+
+        ClearDrawScreen();
+        DrawBox(0, 0, SCREEN_W, SCREEN_H, C_BG, TRUE);
+        DrawHeader();
+        DrawBox(boxX, boxY, boxX + boxW, boxY + boxH, GetColor(10, 20, 45), TRUE);
+        DrawBox(boxX, boxY, boxX + boxW, boxY + boxH, C_CYAN, FALSE);
+        DrawString(boxX + 20, boxY + 18, prompt, C_WHITE);
+        DrawBox(boxX + 20, boxY + 50, boxX + 480, boxY + 84, C_CARD, TRUE);
+        DrawString(boxX + 30, boxY + 59, numBuf, C_WHITE);
+        DrawString(boxX + 20, boxY + 92, "Enter: 確定  |  枠外クリックまたはESC: キャンセル", C_MUTED);
+        ScreenFlip();
+        WaitTimer(16);
+    }
+    return false;
+}
+
+/* ==================== 画面描画補助関数 ==================== */
+
 void DrawPanel(int x, int y, int w, int h, unsigned int color)
 {
     DrawBox(x, y, x + w, y + h, color, TRUE);
-    DrawBox(x, y, x + w, y + h, COLOR_BORDER, FALSE);
+    DrawBox(x, y, x + w, y + h, C_BORDER, FALSE);
 }
 
 void DrawButton(int x, int y, int w, int h,
     const char* text, unsigned int color)
 {
     DrawPanel(x, y, w, h, color);
-    DrawString(x + 14, y + (h - 16) / 2,
-        text, COLOR_WHITE);
+    DrawString(x + 14, y + (h - 18) / 2,
+        text, C_WHITE);
 }
 
 int Clicked(int mx, int my, int mousePressed,
     int x, int y, int w, int h)
 {
-    return mousePressed &&
-        IsInside(mx, my, x, y, w, h);
+    return mousePressed && IsInside(mx, my, x, y, w, h);
 }
 
+/* 上部ヘッダーバーを描画する */
 void DrawHeader(void)
 {
     DrawBox(0, 0, SCREEN_W, 58, GetColor(13, 36, 79), TRUE);
+    DrawString(24, 19, "学生管理システム", C_WHITE);
 
-    DrawString(24, 20, "STUDENT MANAGEMENT SYSTEM", COLOR_WHITE);
-
-    if (isLoggedIn && loggedInUser[0] != '\0') {
-        char userBanner[100];
-        sprintf(userBanner, "Logged in as: %s  |  C PROJECT", loggedInUser);
-        DrawString(860, 20, userBanner, COLOR_CYAN);
+    if (IsUserAuthenticated()) {
+        char userBanner[140];
+        sprintf(userBanner, "利用中: %s  |  本日: %s", authSession.loggedInUser, authSession.sessionDate);
+        DrawString(830, 19, userBanner, C_CYAN);
     }
     else {
-        DrawString(850, 20, "Please Login or Register to Continue", COLOR_MUTED);
+        DrawString(830, 19, "ログインまたは新規登録をしてください", C_MUTED);
     }
 
-    DrawLine(0, 58, SCREEN_W, 58, COLOR_BORDER);
+    DrawLine(0, 58, SCREEN_W, 58, C_BORDER);
 }
 
+/* 左側サイドバーメニューを描画する */
 void DrawSidebar(int currentScreen)
 {
     const char* names[] = {
-        "Home", "Todo List", "Books",
-        "GPA", "Dictionary", "Logout"
+        "ホーム", "やることリスト", "蔵書管理",
+        "成績・GPA", "単語帳", "ログアウト"
     };
 
     int screens[] = {
@@ -148,300 +406,344 @@ void DrawSidebar(int currentScreen)
         DICTIONARY, LOGIN
     };
 
-    int i;
     int y = 92;
 
     DrawBox(0, 59, 235, SCREEN_H, GetColor(10, 23, 51), TRUE);
-    DrawString(22, 76, "MAIN MENU", COLOR_MUTED);
+    DrawString(22, 76, "メインメニュー", C_MUTED);
 
-    for (i = 0; i < 6; i++) {
-        unsigned int color = COLOR_PANEL;
+    for (int i = 0; i < 6; i++) {
+        unsigned int color = C_PANEL;
 
         if (screens[i] == currentScreen)
-            color = COLOR_BLUE;
+            color = C_BLUE;
         else if (i == 5)
             color = GetColor(110, 30, 45);
 
         DrawPanel(12, y, 210, 43, color);
-        DrawString(27, y + 13, names[i], COLOR_WHITE);
+        DrawString(27, y + 12, names[i], C_WHITE);
 
         y += 53;
     }
 
-    DrawLine(235, 59, 235, SCREEN_H, COLOR_BORDER);
+    DrawLine(235, 59, 235, SCREEN_H, C_BORDER);
 }
 
+/* ホーム画面（4つの機能カード）を描画する */
 void DrawHome(void)
 {
     const char* names[] = {
-        "TODO LIST", "BOOKS MANAGEMENT",
-        "GPA CALCULATOR", "DICTIONARY"
+        "やることリスト", "蔵書管理",
+        "成績・GPA計算", "単語帳"
     };
 
     const char* desc[] = {
-        "Manage your daily tasks", "Manage your personal books",
-        "Calculate & track grades", "Learn new words (In Progress)"
+        "追加時に本日（2026/12/14）を自動登録",
+        "所有している本の情報を管理",
+        "科目・点数・単位からGPAを計算",
+        "単語の追加・検索・更新・削除・お気に入り"
     };
 
     unsigned int colors[] = {
-        COLOR_ORANGE, COLOR_GREEN, COLOR_PURPLE, COLOR_CYAN
+        C_ORANGE, C_GREEN, C_PURPLE, C_CYAN
     };
 
-    int i;
-    int x, y;
-    char welcomeText[100];
-    sprintf(welcomeText, "Welcome back, %s!", loggedInUser);
+    char welcomeText[140];
+    sprintf(welcomeText, "ようこそ、%sさん（2026/12/14）", authSession.loggedInUser);
 
-    DrawString(270, 85, welcomeText, COLOR_CYAN);
-    DrawString(270, 119, "Dashboard", COLOR_WHITE);
-    DrawString(270, 151, "Choose a module to get started.", COLOR_MUTED);
+    DrawString(270, 85, welcomeText, C_CYAN);
+    DrawString(270, 119, "ホーム", C_WHITE);
+    DrawString(270, 151, "利用したい機能を選択してください。", C_MUTED);
 
-    for (i = 0; i < 4; i++) {
-        x = 270 + (i % 2) * 440;
-        y = 200 + (i / 2) * 195;
+    for (int i = 0; i < 4; i++) {
+        int x = 270 + (i % 2) * 440;
+        int y = 200 + (i / 2) * 195;
 
-        DrawPanel(x, y, 410, 165, COLOR_CARD);
+        DrawPanel(x, y, 410, 165, C_CARD);
         DrawBox(x, y, x + 410, y + 5, colors[i], TRUE);
         DrawString(x + 24, y + 28, names[i], colors[i]);
-        DrawString(x + 24, y + 65, desc[i], COLOR_MUTED);
-        DrawButton(x + 24, y + 108, 125, 36, "Open  >", colors[i]);
+        DrawString(x + 24, y + 65, desc[i], C_MUTED);
+        DrawButton(x + 24, y + 108, 125, 36, "開く  >", colors[i]);
     }
 
-    DrawString(270, 615, "Tip: Click Logout on the sidebar to switch accounts.", COLOR_MUTED);
+    DrawString(270, 615, "ヒント: アカウントを切り替える場合は左メニューの「ログアウト」を押してください。", C_MUTED);
 }
 
 void DrawTableHeader(int x, int y, int w, const char* text)
 {
     DrawBox(x, y, x + w, y + 34, GetColor(24, 55, 105), TRUE);
-    DrawString(x + 12, y + 10, text, COLOR_WHITE);
+    DrawString(x + 12, y + 8, text, C_WHITE);
 }
 
+/* 各機能画面（やることリスト・蔵書管理・成績GPA・単語帳）を描画する */
 void DrawModule(int screen)
 {
+    if (!IsUserAuthenticated()) return;
+
     const char* title = "";
     const char* subtitle = "";
 
     switch (screen) {
     case TODO:
-        title = "Todo List";
-        subtitle = "Add, update, delete, and search your daily tasks.";
+        title = "やることリスト";
+        subtitle = "追加時に2026/12/14が自動設定され、更新時は元の登録日を保持します。";
         break;
     case BOOKS:
-        title = "Books Management";
-        subtitle = "Manage your personal library records.";
+        title = "蔵書管理";
+        subtitle = "個人の書籍データを登録・検索・更新・削除します。";
         break;
     case GPA:
-        title = "GPA Management";
-        subtitle = "Add subjects, marks & credits to calculate GPA.";
+        title = "成績・GPA管理";
+        subtitle = "科目名・点数・単位数を入力してGPAを計算します。";
         break;
     case DICTIONARY:
-        title = "Dictionary (Coming Soon)";
-        subtitle = "Manage words, meanings and favorites.";
+        title = "単語帳";
+        subtitle = "dictionary.txt で単語の登録・検索・編集・削除・お気に入りを管理します。";
         break;
     default:
         return;
     }
 
-    DrawString(270, 90, title, COLOR_WHITE);
-    DrawString(270, 125, subtitle, COLOR_MUTED);
+    DrawString(270, 90, title, C_WHITE);
+    DrawString(270, 125, subtitle, C_MUTED);
 
     if (screen == TODO || screen == BOOKS) {
-        DrawButton(270, 175, 105, 38, "Add", COLOR_GREEN);
-        DrawButton(385, 175, 105, 38, "Delete", COLOR_RED);
-        DrawButton(500, 175, 105, 38, "Update", COLOR_BLUE);
-        DrawButton(615, 175, 105, 38, "Search", COLOR_PURPLE);
-        DrawButton(730, 175, 120, 38, "Show All", COLOR_CARD);
+        DrawButton(270, 175, 105, 38, "追加", C_GREEN);
+        DrawButton(385, 175, 105, 38, "削除", C_RED);
+        DrawButton(500, 175, 105, 38, "更新", C_BLUE);
+        DrawButton(615, 175, 105, 38, "検索", C_PURPLE);
+        DrawButton(730, 175, 120, 38, "全件表示", C_CARD);
 
-        DrawPanel(270, 235, 900, 335, COLOR_PANEL);
+        DrawPanel(270, 235, 900, 335, C_PANEL);
         char lineBuf[256];
         int row = 0;
 
         if (screen == TODO) {
-            DrawTableHeader(285, 250, 870, "ID       TITLE                      NOTE");
+            DrawTableHeader(285, 250, 870, "ID      件名                    メモ                        登録日");
             for (int i = 0; i < todoCount && row < 6; i++) {
                 if (ContainsIgnoreCase(todoList[i].title, todoSearchQuery)) {
-                    sprintf(lineBuf, "%-8d %-26s %s", todoList[i].id, todoList[i].title, todoList[i].note);
-                    DrawString(300, 300 + row * 38, lineBuf, COLOR_WHITE);
+                    sprintf(lineBuf, "%-7d %-22s %-24s %s",
+                        todoList[i].id, todoList[i].title, todoList[i].note, todoList[i].date);
+                    DrawString(300, 300 + row * 38, lineBuf, C_WHITE);
                     row++;
                 }
             }
-            if (row == 0) DrawString(300, 300, "No tasks found.", COLOR_MUTED);
+            if (row == 0) DrawString(300, 300, "該当するタスクがありません。", C_MUTED);
         }
         else {
-            DrawTableHeader(285, 250, 870, "ID       TITLE                      AUTHOR               PRICE");
+            DrawTableHeader(285, 250, 870, "ID        書名                       著者                 価格（円）");
             for (int i = 0; i < bookCount && row < 6; i++) {
                 if (ContainsIgnoreCase(bookList[i].title, bookSearchQuery)) {
-                    sprintf(lineBuf, "%-8d %-26s %-20s %d Ks",
+                    sprintf(lineBuf, "%-9d %-26s %-20s %d円",
                         bookList[i].id, bookList[i].title, bookList[i].author, bookList[i].price);
-                    DrawString(300, 300 + row * 38, lineBuf, COLOR_WHITE);
+                    DrawString(300, 300 + row * 38, lineBuf, C_WHITE);
                     row++;
                 }
             }
-            if (row == 0) DrawString(300, 300, "No books found.", COLOR_MUTED);
+            if (row == 0) DrawString(300, 300, "該当する書籍がありません。", C_MUTED);
         }
 
-        DrawString(285, 538, statusMsg, COLOR_CYAN);
+        DrawString(285, 538, statusMsg, C_CYAN);
     }
     else if (screen == GPA) {
-        DrawPanel(270, 175, 550, 350, COLOR_PANEL);
-        DrawPanel(845, 175, 325, 350, COLOR_PANEL);
-
-        DrawString(295, 195, "SUBJECTS & MARKS", COLOR_CYAN);
+        DrawPanel(270, 175, 550, 350, C_PANEL);
+        DrawPanel(845, 175, 325, 350, C_PANEL);
+        DrawString(295, 195, "登録科目一覧", C_CYAN);
 
         int totalPoint = 0, totalCredit = 0;
         char buf[128];
 
         for (int i = 0; i < subCount; i++) {
-            sprintf(buf, "%d. %-20s (Cr: %d)", i + 1, subList[i].name, subList[i].credit);
-            DrawString(295, 240 + i * 33, buf, COLOR_WHITE);
+            sprintf(buf, "%d. %-20s (%d単位)", i + 1, subList[i].name, subList[i].credit);
+            DrawString(295, 240 + i * 33, buf, C_WHITE);
 
-            sprintf(buf, "%3d  [GP: %d]", subList[i].mark, subList[i].gradePoint);
-            DrawString(645, 240 + i * 33, buf, COLOR_GREEN);
+            sprintf(buf, "%3d点 [GP:%d]", subList[i].mark, subList[i].gradePoint);
+            DrawString(645, 240 + i * 33, buf, C_GREEN);
 
             totalPoint += subList[i].gradePoint * subList[i].credit;
             totalCredit += subList[i].credit;
         }
         if (subCount == 0) {
-            DrawString(295, 245, "No subjects added yet.", COLOR_MUTED);
+            DrawString(295, 245, "登録されている科目はありません。", C_MUTED);
         }
 
         double gpa = (totalCredit > 0) ? (double)totalPoint / totalCredit : 0.0;
 
-        DrawString(865, 195, "SUMMARY", COLOR_PURPLE);
-        sprintf(buf, "Subjects: %d", subCount);
-        DrawString(865, 245, buf, COLOR_WHITE);
-        sprintf(buf, "Total Points: %d", totalPoint);
-        DrawString(865, 285, buf, COLOR_WHITE);
-        sprintf(buf, "Total Credits: %d", totalCredit);
-        DrawString(865, 325, buf, COLOR_WHITE);
-        sprintf(buf, "Final GPA: %.2f", gpa);
-        DrawString(865, 375, buf, COLOR_ORANGE);
+        DrawString(865, 195, "集計結果", C_PURPLE);
+        sprintf(buf, "科目数: %d", subCount);
+        DrawString(865, 245, buf, C_WHITE);
+        sprintf(buf, "合計ポイント: %d", totalPoint);
+        DrawString(865, 285, buf, C_WHITE);
+        sprintf(buf, "合計単位数: %d", totalCredit);
+        DrawString(865, 325, buf, C_WHITE);
+        sprintf(buf, "確定GPA: %.2f", gpa);
+        DrawString(865, 375, buf, C_ORANGE);
 
-        DrawButton(270, 550, 165, 38, "Add Subject", COLOR_GREEN);
-        DrawButton(450, 550, 140, 38, "Clear All", COLOR_RED);
-        DrawString(615, 560, statusMsg, COLOR_CYAN);
+        DrawButton(270, 550, 165, 38, "科目を追加", C_GREEN);
+        DrawButton(450, 550, 140, 38, "全削除", C_RED);
+        DrawString(615, 559, statusMsg, C_CYAN);
     }
     else if (screen == DICTIONARY) {
-        DrawPanel(270, 175, 350, 400, COLOR_PANEL);
-        DrawPanel(640, 175, 530, 400, COLOR_PANEL);
-        DrawString(290, 195, "WORD LIST", COLOR_CYAN);
-        DrawString(290, 240, "computer", COLOR_WHITE);
-        DrawString(290, 280, "algorithm", COLOR_WHITE);
-        DrawString(660, 195, "WORD DETAILS", COLOR_PURPLE);
-        DrawString(660, 245, "Word: computer", COLOR_WHITE);
-        DrawString(660, 315, "A device used to process information.", COLOR_WHITE);
+        DrawButton(270, 175, 115, 38, "単語追加", C_GREEN);
+        DrawButton(395, 175, 105, 38, "検索", C_PURPLE);
+        DrawButton(510, 175, 105, 38, "更新", C_BLUE);
+        DrawButton(625, 175, 105, 38, "削除", C_RED);
+        DrawButton(740, 175, 125, 38, "お気に入り", C_ORANGE);
+        DrawButton(875, 175, 115, 38, "全件表示", C_CARD);
+
+        DrawPanel(270, 228, 350, 342, C_PANEL);
+        DrawPanel(640, 228, 530, 342, C_PANEL);
+        DrawString(290, 245, "単語一覧", C_CYAN);
+
+        int shown = 0;
+        for (int i = 0; i < dictCount && shown < 8; i++) {
+            if (DictContainsIgnoreCase(dictData[i].word, dictSearchQuery)) {
+                char itemBuf[90];
+                if (dictData[i].isFavorite) {
+                    sprintf(itemBuf, "%s  [お気に入り]", dictData[i].word);
+                }
+                else {
+                    sprintf(itemBuf, "%s", dictData[i].word);
+                }
+                unsigned int col = (i == selectedDictIndex) ? C_CYAN : (dictData[i].isFavorite ? C_YELLOW : C_WHITE);
+                DrawString(290, 280 + shown * 32, itemBuf, col);
+                shown++;
+            }
+        }
+        if (shown == 0) {
+            DrawString(290, 280, "該当する単語が見つかりません。", C_MUTED);
+        }
+
+        DrawString(660, 245, "単語の意味・詳細", C_PURPLE);
+        if (dictCount > 0 && selectedDictIndex >= 0 && selectedDictIndex < dictCount) {
+            char wBuf[140];
+            sprintf(wBuf, "単語: %s%s",
+                dictData[selectedDictIndex].word,
+                dictData[selectedDictIndex].isFavorite ? "  [お気に入り]" : "");
+            DrawString(660, 288, wBuf, dictData[selectedDictIndex].isFavorite ? C_YELLOW : C_WHITE);
+            DrawString(660, 332, dictData[selectedDictIndex].definition, C_WHITE);
+        }
+        else {
+            DrawString(660, 288, "単語が選択されていません。", C_MUTED);
+        }
+
+        DrawString(270, 582, statusMsg, C_CYAN);
     }
 }
 
-void DrawAuthScreen(int screen, int activeField = 0)
+/* ログイン・新規アカウント登録画面を描画する */
+void DrawAuthScreen(int screen, int activeField)
 {
-    const char* title = (screen == LOGIN) ? "STUDENT LOGIN" : "REGISTER NEW ACCOUNT";
+    const char* title = (screen == LOGIN) ? "ログイン" : "新規アカウント登録";
 
-    DrawPanel(370, 115, 540, 490, COLOR_PANEL);
-    DrawString(515, 150, "STUDENT MANAGEMENT SYSTEM", COLOR_CYAN);
-    DrawString(545, 192, title, COLOR_WHITE);
+    DrawPanel(370, 115, 540, 490, C_PANEL);
+    DrawString(555, 150, "学生管理システム", C_CYAN);
+    DrawString(555, 192, title, C_WHITE);
 
-    // 1. Username Box
-    DrawString(420, 255, "Username:", COLOR_MUTED);
-    DrawBox(565, 245, 565 + 290, 245 + 40, COLOR_CARD, TRUE);
-    DrawBox(565, 245, 565 + 290, 245 + 40, (activeField == 1) ? COLOR_CYAN : COLOR_BORDER, FALSE);
-    if (activeField != 1) {
-        DrawString(577, 257, inputUser[0] ? inputUser : "Click to type username",
-            inputUser[0] ? COLOR_WHITE : COLOR_MUTED);
-    }
+    DrawString(420, 255, "ユーザー名:", C_MUTED);
+    DrawBox(565, 245, 565 + 290, 245 + 40, C_CARD, TRUE);
+    DrawBox(565, 245, 565 + 290, 245 + 40, (activeField == 1) ? C_CYAN : C_BORDER, FALSE);
+    DrawString(577, 256, inputUser[0] ? inputUser : "クリックしてユーザー名を入力",
+        inputUser[0] ? C_WHITE : C_MUTED);
 
-    // 2. Password Box
     char maskedPass[50] = "";
     int pLen = (int)strlen(inputPass);
     for (int k = 0; k < pLen && k < 48; k++) maskedPass[k] = '*';
     maskedPass[pLen] = '\0';
 
-    DrawString(420, 315, "Password:", COLOR_MUTED);
-    DrawBox(565, 305, 565 + 290, 305 + 40, COLOR_CARD, TRUE);
-    DrawBox(565, 305, 565 + 290, 305 + 40, (activeField == 2) ? COLOR_CYAN : COLOR_BORDER, FALSE);
-    if (activeField != 2) {
-        DrawString(577, 317, inputPass[0] ? maskedPass : "Click to type password",
-            inputPass[0] ? COLOR_WHITE : COLOR_MUTED);
-    }
+    DrawString(420, 315, "パスワード:", C_MUTED);
+    DrawBox(565, 305, 565 + 290, 305 + 40, C_CARD, TRUE);
+    DrawBox(565, 305, 565 + 290, 305 + 40, (activeField == 2) ? C_CYAN : C_BORDER, FALSE);
+    DrawString(577, 316, inputPass[0] ? maskedPass : "クリックしてパスワードを入力",
+        inputPass[0] ? C_WHITE : C_MUTED);
 
-    // 3. Confirm Password Box (Register only)
     if (screen == REGISTER) {
         char maskedConfirm[50] = "";
         int cLen = (int)strlen(inputConfirmPass);
         for (int k = 0; k < cLen && k < 48; k++) maskedConfirm[k] = '*';
         maskedConfirm[cLen] = '\0';
 
-        DrawString(420, 375, "Confirm Pass:", COLOR_MUTED);
-        DrawBox(565, 365, 565 + 290, 365 + 40, COLOR_CARD, TRUE);
-        DrawBox(565, 365, 565 + 290, 365 + 40, (activeField == 3) ? COLOR_CYAN : COLOR_BORDER, FALSE);
-        if (activeField != 3) {
-            DrawString(577, 377, inputConfirmPass[0] ? maskedConfirm : "Re-type password",
-                inputConfirmPass[0] ? COLOR_WHITE : COLOR_MUTED);
-        }
+        DrawString(420, 375, "パスワード確認:", C_MUTED);
+        DrawBox(565, 365, 565 + 290, 365 + 40, C_CARD, TRUE);
+        DrawBox(565, 365, 565 + 290, 365 + 40, (activeField == 3) ? C_CYAN : C_BORDER, FALSE);
+        DrawString(577, 376, inputConfirmPass[0] ? maskedConfirm : "もう一度パスワードを入力",
+            inputConfirmPass[0] ? C_WHITE : C_MUTED);
 
-        DrawButton(565, 430, 135, 42, "Register", COLOR_GREEN);
-        DrawButton(715, 430, 140, 42, "< Back Login", COLOR_CARD);
+        DrawButton(565, 430, 135, 42, "登録する", C_GREEN);
+        DrawButton(715, 430, 140, 42, "< ログインへ", C_CARD);
     }
     else {
-        DrawButton(565, 375, 135, 42, "Login", COLOR_BLUE);
-        DrawButton(715, 375, 140, 42, "Register >", COLOR_GREEN);
+        DrawButton(565, 375, 135, 42, "ログイン", C_BLUE);
+        DrawButton(715, 375, 140, 42, "新規登録 >", C_GREEN);
     }
 
-    DrawString(420, 505, authMsg, authMsgColor);
-    DrawString(420, 545, "Click inside a box to type, then press Enter.", COLOR_MUTED);
+    DrawString(420, 505, authSession.authMsg, authSession.authMsgColor);
+    DrawString(420, 545, "Enter: 確定  |  枠外クリックまたはESC: キャンセル", C_MUTED);
 }
 
-void InlineInputAuth(int screen, int fieldId, int boxX, int boxY, char* buffer, int maxLen) {
-    ClearDxKeyBuffer();
-
-    ClearDrawScreen();
-    DrawBox(0, 0, SCREEN_W, SCREEN_H, COLOR_BG, TRUE);
-    DrawHeader();
-    DrawAuthScreen(screen, fieldId);
-    ScreenFlip();
-
-    KeyInputString(boxX + 12, boxY + 12, maxLen, buffer, FALSE);
-    ClearDxKeyBuffer();
+/* 認証画面の指定フィールドで inline 入力を開始する */
+void InlineInputAuth(int screen, int fieldId, int boxX, int boxY, int boxW, int boxH,
+    char* buffer, int maxLen, bool masked)
+{
+    bool cancelled = false;
+    gActiveAuthScreen = screen;
+    gActiveAuthField = fieldId;
+    ReadLineDx(buffer, maxLen, masked, RedrawAuthCallback, fieldId,
+        boxX, boxY, boxW, boxH, &cancelled);
+    gActiveAuthField = 0;
+    if (cancelled) {
+        strcpy(authSession.authMsg, "入力をキャンセルしました。");
+        authSession.authMsgColor = C_MUTED;
+    }
 }
 
+/* -------------------------------------------------------------------------
+ * 関数名: WinMain
+ * 処理内容: アプリケーションのエントリーポイント。DXライブラリ初期化、
+ *           各データファイルの読み込み、メインループ（入力・描画）を行う。
+ * ------------------------------------------------------------------------- */
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow)
 {
+    (void)hInstance;
+    (void)hPrevInstance;
+    (void)lpCmdLine;
+    (void)nCmdShow;
+
     int currentScreen = LOGIN;
     int mx, my;
-    int mouseNow, mousePrev = 0;
-    int mousePressed;
-    int i;
-
-    authMsgColor = COLOR_ORANGE;
-
-    MenuItem menu[] = {
-        { 12, 92, 210, 43, "Home", COLOR_BLUE, HOME },
-        { 12, 145, 210, 43, "Todo List", COLOR_CARD, TODO },
-        { 12, 198, 210, 43, "Books", COLOR_CARD, BOOKS },
-        { 12, 251, 210, 43, "GPA", COLOR_CARD, GPA },
-        { 12, 304, 210, 43, "Dictionary", COLOR_CARD, DICTIONARY },
-        { 12, 357, 210, 43, "Logout", COLOR_CARD, LOGIN }
-    };
+    int mouseNow, mousePrev = 0, mousePressed;
 
     ChangeWindowMode(TRUE);
     SetGraphMode(SCREEN_W, SCREEN_H, 32);
-    SetMainWindowText("Student Management System - DXLib");
+    SetMainWindowText("学生管理システム");
 
     if (DxLib_Init() == -1) {
         return -1;
     }
 
-    SetDrawScreen(DX_SCREEN_BACK);
-    SetFontSize(16);
-    SetUseIMEFlag(FALSE); // ဂျပန် IME အလိုလိုပိတ်ထားမယ်
+    InitPalette();
+    authSession.authMsgColor = C_ORANGE;
 
+    SetDrawScreen(DX_SCREEN_BACK);
+    SetFontSize(18);
+    SetUseIMEFlag(TRUE);
+
+    // 起動時に各ファイルからデータを読み込む
     LoadBooks();
     LoadTodos();
     LoadGpaFromFile();
+    LoadDictionaryFile();
+
+    MenuItem menu[] = {
+        { 12,  92, 210, 43, "ホーム",         C_BLUE, HOME },
+        { 12, 145, 210, 43, "やることリスト", C_CARD, TODO },
+        { 12, 198, 210, 43, "蔵書管理",       C_CARD, BOOKS },
+        { 12, 251, 210, 43, "成績・GPA",      C_CARD, GPA },
+        { 12, 304, 210, 43, "単語帳",         C_CARD, DICTIONARY },
+        { 12, 357, 210, 43, "ログアウト",     C_CARD, LOGIN }
+    };
 
     while (ProcessMessage() == 0) {
         GetMousePoint(&mx, &my);
-
         mouseNow = (GetMouseInput() & MOUSE_INPUT_LEFT) != 0;
         mousePressed = mouseNow && !mousePrev;
         mousePrev = mouseNow;
@@ -450,217 +752,408 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
             break;
         }
 
-        /* ==================== 1. AUTHENTICATION FLOW ==================== */
-        if (!isLoggedIn || currentScreen == LOGIN || currentScreen == REGISTER) {
-            if (mousePressed) {
-                if (IsInside(mx, my, 565, 245, 290, 40)) {
-                    InlineInputAuth(currentScreen, 1, 565, 245, inputUser, 49);
-                }
-                else if (IsInside(mx, my, 565, 305, 290, 40)) {
-                    InlineInputAuth(currentScreen, 2, 565, 305, inputPass, 49);
-                }
+        /* ==================== 1. 認証フロー ==================== */
+        if (!IsUserAuthenticated() || currentScreen == LOGIN || currentScreen == REGISTER) {
+            if (currentScreen != LOGIN && currentScreen != REGISTER) {
+                currentScreen = LOGIN;
+            }
 
-                if (currentScreen == LOGIN) {
-                    if (IsInside(mx, my, 565, 375, 135, 42)) {
-                        if (AuthenticateUser(inputUser, inputPass)) {
-                            isLoggedIn = true;
-                            strcpy(loggedInUser, inputUser);
-                            inputUser[0] = '\0';
-                            inputPass[0] = '\0';
-                            authMsg[0] = '\0';
-                            currentScreen = HOME;
-                        }
-                        else {
-                            authMsgColor = COLOR_RED;
-                            strcpy(authMsg, "Invalid Username or Password!");
-                        }
-                    }
-                    else if (IsInside(mx, my, 715, 375, 140, 42)) {
+            if (mousePressed) {
+                bool isLoginBtn = (currentScreen == LOGIN) && IsInside(mx, my, 565, 375, 135, 42);
+                bool isRegSwitchBtn = (currentScreen == LOGIN) && IsInside(mx, my, 715, 375, 140, 42);
+                bool isRegSubmitBtn = (currentScreen == REGISTER) && IsInside(mx, my, 565, 430, 135, 42);
+                bool isBackLoginBtn = (currentScreen == REGISTER) && IsInside(mx, my, 715, 430, 140, 42);
+
+                if (isLoginBtn) {
+                    if (AuthenticateUser(inputUser, inputPass)) {
+                        CompleteLoginSession(inputUser, C_ORANGE);
                         inputUser[0] = '\0';
                         inputPass[0] = '\0';
-                        inputConfirmPass[0] = '\0';
-                        authMsg[0] = '\0';
-                        currentScreen = REGISTER;
+                        currentScreen = HOME;
+                    }
+                    else {
+                        LogoutSession("ユーザー名またはパスワードが正しくありません。", C_RED);
                     }
                 }
-                else if (currentScreen == REGISTER) {
-                    if (IsInside(mx, my, 565, 365, 290, 40)) {
-                        InlineInputAuth(currentScreen, 3, 565, 365, inputConfirmPass, 49);
-                    }
-                    else if (IsInside(mx, my, 565, 430, 135, 42)) {
-                        int res = RegisterUserAccount(inputUser, inputPass, inputConfirmPass);
-                        if (res == 1) {
-                            authMsgColor = COLOR_GREEN;
-                            strcpy(authMsg, "Account created! Please Login.");
-                            inputPass[0] = '\0';
-                            inputConfirmPass[0] = '\0';
-                            currentScreen = LOGIN;
-                        }
-                        else if (res == -1) {
-                            authMsgColor = COLOR_RED;
-                            strcpy(authMsg, "Username already exists! Choose another.");
-                        }
-                        else if (res == -2) {
-                            authMsgColor = COLOR_RED;
-                            strcpy(authMsg, "Password and Confirm Password do not match!");
-                        }
-                        else if (res == -3) {
-                            authMsgColor = COLOR_RED;
-                            strcpy(authMsg, "No spaces allowed & Password min 4 chars!");
-                        }
-                        else {
-                            authMsgColor = COLOR_RED;
-                            strcpy(authMsg, "Please fill in all fields!");
-                        }
-                    }
-                    else if (IsInside(mx, my, 715, 430, 140, 42)) {
-                        inputUser[0] = '\0';
+                else if (isRegSwitchBtn) {
+                    inputUser[0] = '\0';
+                    inputPass[0] = '\0';
+                    inputConfirmPass[0] = '\0';
+                    authSession.authMsg[0] = '\0';
+                    currentScreen = REGISTER;
+                }
+                else if (isRegSubmitBtn) {
+                    int res = RegisterUserAccount(inputUser, inputPass, inputConfirmPass);
+                    if (res == 1) {
+                        authSession.authMsgColor = C_GREEN;
+                        strcpy(authSession.authMsg, "アカウントを作成しました。ログインしてください。");
                         inputPass[0] = '\0';
                         inputConfirmPass[0] = '\0';
-                        authMsg[0] = '\0';
                         currentScreen = LOGIN;
                     }
+                    else if (res == -1) {
+                        authSession.authMsgColor = C_RED;
+                        strcpy(authSession.authMsg, "そのユーザー名はすでに使われています。");
+                    }
+                    else if (res == -2) {
+                        authSession.authMsgColor = C_RED;
+                        strcpy(authSession.authMsg, "確認用パスワードが一致しません。");
+                    }
+                    else if (res == -3) {
+                        authSession.authMsgColor = C_RED;
+                        strcpy(authSession.authMsg, "空白は使えず、パスワードは4文字以上必要です。");
+                    }
+                    else {
+                        authSession.authMsgColor = C_RED;
+                        strcpy(authSession.authMsg, "すべての項目を入力してください。");
+                    }
+                }
+                else if (isBackLoginBtn) {
+                    inputUser[0] = '\0';
+                    inputPass[0] = '\0';
+                    inputConfirmPass[0] = '\0';
+                    authSession.authMsg[0] = '\0';
+                    currentScreen = LOGIN;
+                }
+                else if (IsInside(mx, my, 565, 305, 290, 40)) {
+                    InlineInputAuth(currentScreen, 2, 565, 305, 290, 40, inputPass, 49, true);
+                }
+                else if (currentScreen == REGISTER && IsInside(mx, my, 565, 365, 290, 40)) {
+                    InlineInputAuth(currentScreen, 3, 565, 365, 290, 40, inputConfirmPass, 49, true);
+                }
+                else if (IsInside(mx, my, 565, 245, 290, 40)) {
+                    InlineInputAuth(currentScreen, 1, 565, 245, 290, 40, inputUser, 49, false);
+                }
+                else if (IsInside(mx, my, 0, 58, SCREEN_W, SCREEN_H - 58)) {
+                    InlineInputAuth(currentScreen, 1, 565, 245, 290, 40, inputUser, 49, false);
                 }
             }
         }
-        /* ==================== 2. MAIN SYSTEM ==================== */
+        /* ==================== 2. メイン画面処理 ==================== */
         else {
-            for (i = 0; i < 6; i++) {
+            if (!GuardFeatureAccess(&currentScreen, LOGIN, C_RED)) {
+                continue;
+            }
+
+            // サイドバーのメニュー操作
+            for (int i = 0; i < 6; i++) {
                 if (Clicked(mx, my, mousePressed, menu[i].x, menu[i].y, menu[i].w, menu[i].h)) {
                     if (menu[i].screen == LOGIN) {
-                        isLoggedIn = false;
-                        loggedInUser[0] = '\0';
-                        authMsgColor = COLOR_CYAN;
-                        strcpy(authMsg, "You have been logged out.");
+                        LogoutSession("ログアウトしました。", C_CYAN);
                     }
                     currentScreen = menu[i].screen;
-                    strcpy(statusMsg, "Ready.");
+                    strcpy(statusMsg, "準備完了");
                 }
             }
 
-            if (currentScreen == HOME && mousePressed) {
-                for (i = 0; i < 4; i++) {
+            // ホーム画面の4カード選択
+            if (IsUserAuthenticated() && currentScreen == HOME && mousePressed) {
+                for (int i = 0; i < 4; i++) {
                     int x = 270 + (i % 2) * 440;
                     int y = 200 + (i / 2) * 195;
                     if (IsInside(mx, my, x, y, 410, 165)) {
                         currentScreen = (i == 0) ? TODO :
                             (i == 1) ? BOOKS :
                             (i == 2) ? GPA : DICTIONARY;
-                        strcpy(statusMsg, "Ready.");
+                        strcpy(statusMsg, "準備完了");
                     }
                 }
             }
 
-            // Books Module Events
-            if (currentScreen == BOOKS && mousePressed) {
+            // 蔵書管理イベント
+            if (IsUserAuthenticated() && currentScreen == BOOKS && mousePressed) {
                 if (IsInside(mx, my, 270, 175, 105, 38)) {
                     char title[50] = "", author[50] = "";
-                    int id = InputNumberDx("Enter Book ID (1 - 9999):", 1, 9999);
-                    InputTextDx("Enter Book Title:", title, 49);
-                    InputTextDx("Enter Author Name:", author, 49);
-                    int price = InputNumberDx("Enter Book Price (Ks):", 0, 1000000);
-                    if (AddBookLogic(id, title, author, price))
-                        strcpy(statusMsg, "Book added successfully!");
-                    else
-                        strcpy(statusMsg, "Error: Duplicate ID or empty title!");
+                    int id = 0, price = 0;
+                    if (!InputNumberDx("書籍IDを入力してください（1?9999）:", 1, 9999, &id)) {
+                        strcpy(statusMsg, "キャンセルしました。");
+                    }
+                    else if (!InputTextDx("書名を入力してください:", title, 49)) {
+                        strcpy(statusMsg, "キャンセルしました。");
+                    }
+                    else if (!InputTextDx("著者名を入力してください:", author, 49)) {
+                        strcpy(statusMsg, "キャンセルしました。");
+                    }
+                    else if (!InputNumberDx("価格（円）を入力してください:", 0, 1000000, &price)) {
+                        strcpy(statusMsg, "キャンセルしました。");
+                    }
+                    else if (AddBookLogic(id, title, author, price)) {
+                        strcpy(statusMsg, "書籍を追加しました。");
+                    }
+                    else {
+                        strcpy(statusMsg, "エラー: IDが重複しているか、書名が空です。");
+                    }
                 }
                 else if (IsInside(mx, my, 385, 175, 105, 38)) {
-                    int id = InputNumberDx("Enter Book ID to Delete:", 1, 9999);
-                    if (DeleteBookLogic(id))
-                        strcpy(statusMsg, "Book deleted successfully!");
-                    else
-                        strcpy(statusMsg, "Error: Book ID not found!");
+                    int id = 0;
+                    if (!InputNumberDx("削除する書籍IDを入力してください:", 1, 9999, &id)) {
+                        strcpy(statusMsg, "キャンセルしました。");
+                    }
+                    else if (DeleteBookLogic(id)) {
+                        strcpy(statusMsg, "書籍を削除しました。");
+                    }
+                    else {
+                        strcpy(statusMsg, "エラー: 指定された書籍IDが見つかりません。");
+                    }
                 }
                 else if (IsInside(mx, my, 500, 175, 105, 38)) {
                     char title[50] = "", author[50] = "";
-                    int id = InputNumberDx("Enter Book ID to Update:", 1, 9999);
-                    InputTextDx("Enter New Book Title:", title, 49);
-                    InputTextDx("Enter New Author Name:", author, 49);
-                    int price = InputNumberDx("Enter New Book Price (Ks):", 0, 1000000);
-                    if (UpdateBookLogic(id, title, author, price))
-                        strcpy(statusMsg, "Book updated successfully!");
-                    else
-                        strcpy(statusMsg, "Error: Book ID not found!");
+                    int id = 0, price = 0;
+                    if (!InputNumberDx("更新する書籍IDを入力してください:", 1, 9999, &id)) {
+                        strcpy(statusMsg, "キャンセルしました。");
+                    }
+                    else if (!InputTextDx("新しい書名を入力してください:", title, 49)) {
+                        strcpy(statusMsg, "キャンセルしました。");
+                    }
+                    else if (!InputTextDx("新しい著者名を入力してください:", author, 49)) {
+                        strcpy(statusMsg, "キャンセルしました。");
+                    }
+                    else if (!InputNumberDx("新しい価格（円）を入力してください:", 0, 1000000, &price)) {
+                        strcpy(statusMsg, "キャンセルしました。");
+                    }
+                    else if (UpdateBookLogic(id, title, author, price)) {
+                        strcpy(statusMsg, "書籍情報を更新しました。");
+                    }
+                    else {
+                        strcpy(statusMsg, "エラー: 指定された書籍IDが見つかりません。");
+                    }
                 }
                 else if (IsInside(mx, my, 615, 175, 105, 38)) {
-                    InputTextDx("Search Book Title (Empty for all):", bookSearchQuery, 49);
-                    sprintf(statusMsg, "Showing search results for: '%s'", bookSearchQuery);
+                    if (InputTextDx("検索する書名（空欄で全件）:", bookSearchQuery, 49)) {
+                        sprintf(statusMsg, "「%s」の検索結果を表示中", bookSearchQuery);
+                    }
+                    else {
+                        strcpy(statusMsg, "検索をキャンセルしました。");
+                    }
                 }
                 else if (IsInside(mx, my, 730, 175, 120, 38)) {
                     bookSearchQuery[0] = '\0';
                     LoadBooks();
-                    strcpy(statusMsg, "Showing all books.");
+                    strcpy(statusMsg, "すべての書籍を表示中");
                 }
             }
 
-            // Todo Module Events
-            if (currentScreen == TODO && mousePressed) {
+            // やることリストイベント（日付入力なし・追加時は2026/12/14自動登録・更新時は元日付維持）
+            if (IsUserAuthenticated() && currentScreen == TODO && mousePressed) {
                 if (IsInside(mx, my, 270, 175, 105, 38)) {
                     char title[50] = "", note[80] = "";
-                    int id = InputNumberDx("Enter Todo ID (1 - 9999):", 1, 9999);
-                    InputTextDx("Enter Task Title:", title, 49);
-                    InputTextDx("Enter Note:", note, 79);
-                    if (AddTodoLogic(id, title, note))
-                        strcpy(statusMsg, "Task added successfully!");
-                    else
-                        strcpy(statusMsg, "Error: Duplicate ID or empty title!");
+                    int id = 0;
+                    if (!InputNumberDx("タスクIDを入力してください（1?9999）:", 1, 9999, &id)) {
+                        strcpy(statusMsg, "キャンセルしました。");
+                    }
+                    else if (!InputTextDx("件名を入力してください:", title, 49)) {
+                        strcpy(statusMsg, "キャンセルしました。");
+                    }
+                    else if (!InputTextDx("メモを入力してください:", note, 79)) {
+                        strcpy(statusMsg, "キャンセルしました。");
+                    }
+                    else if (AddTodoLogic(id, title, note, DEFAULT_TODO_DATE)) {
+                        strcpy(statusMsg, "タスクを追加しました（登録日: 2026/12/14）");
+                    }
+                    else {
+                        strcpy(statusMsg, "エラー: IDが重複しているか、件名が空です。");
+                    }
                 }
                 else if (IsInside(mx, my, 385, 175, 105, 38)) {
-                    int id = InputNumberDx("Enter Todo ID to Delete:", 1, 9999);
-                    if (DeleteTodoLogic(id))
-                        strcpy(statusMsg, "Task deleted successfully!");
-                    else
-                        strcpy(statusMsg, "Error: Todo ID not found!");
+                    int id = 0;
+                    if (!InputNumberDx("削除するタスクIDを入力してください:", 1, 9999, &id)) {
+                        strcpy(statusMsg, "キャンセルしました。");
+                    }
+                    else if (DeleteTodoLogic(id)) {
+                        strcpy(statusMsg, "タスクを削除しました。");
+                    }
+                    else {
+                        strcpy(statusMsg, "エラー: 指定されたタスクIDが見つかりません。");
+                    }
                 }
                 else if (IsInside(mx, my, 500, 175, 105, 38)) {
                     char title[50] = "", note[80] = "";
-                    int id = InputNumberDx("Enter Todo ID to Update:", 1, 9999);
-                    InputTextDx("Enter New Task Title:", title, 49);
-                    InputTextDx("Enter New Note:", note, 79);
-                    if (UpdateTodoLogic(id, title, note))
-                        strcpy(statusMsg, "Task updated successfully!");
-                    else
-                        strcpy(statusMsg, "Error: Todo ID not found!");
+                    int id = 0;
+                    if (!InputNumberDx("更新するタスクIDを入力してください:", 1, 9999, &id)) {
+                        strcpy(statusMsg, "キャンセルしました。");
+                    }
+                    else if (!InputTextDx("新しい件名を入力してください:", title, 49)) {
+                        strcpy(statusMsg, "キャンセルしました。");
+                    }
+                    else if (!InputTextDx("新しいメモを入力してください:", note, 79)) {
+                        strcpy(statusMsg, "キャンセルしました。");
+                    }
+                    else if (UpdateTodoLogic(id, title, note, NULL)) {
+                        strcpy(statusMsg, "タスクを更新しました（登録日はそのまま維持）");
+                    }
+                    else {
+                        strcpy(statusMsg, "エラー: 指定されたタスクIDが見つかりません。");
+                    }
                 }
                 else if (IsInside(mx, my, 615, 175, 105, 38)) {
-                    InputTextDx("Search Task Title (Empty for all):", todoSearchQuery, 49);
-                    sprintf(statusMsg, "Showing search results for: '%s'", todoSearchQuery);
+                    if (InputTextDx("検索する件名（空欄で全件）:", todoSearchQuery, 49)) {
+                        sprintf(statusMsg, "「%s」の検索結果を表示中", todoSearchQuery);
+                    }
+                    else {
+                        strcpy(statusMsg, "検索をキャンセルしました。");
+                    }
                 }
                 else if (IsInside(mx, my, 730, 175, 120, 38)) {
                     todoSearchQuery[0] = '\0';
                     LoadTodos();
-                    strcpy(statusMsg, "Showing all tasks.");
+                    strcpy(statusMsg, "すべてのタスクを表示中");
                 }
             }
 
-            // GPA Module Events
-            if (currentScreen == GPA && mousePressed) {
+            // 成績・GPAイベント
+            if (IsUserAuthenticated() && currentScreen == GPA && mousePressed) {
                 if (IsInside(mx, my, 270, 550, 165, 38)) {
                     if (subCount >= MAX_SUBJECTS) {
-                        strcpy(statusMsg, "Maximum 8 subjects reached!");
+                        strcpy(statusMsg, "登録できる科目は最大8件までです。");
                     }
                     else {
                         char subName[50] = "";
-                        InputTextDx("Enter Subject Name:", subName, 49);
-                        int mark = InputNumberDx("Enter Marks (0 - 100):", 0, 100);
-                        int credit = InputNumberDx("Enter Credit (1 - 4):", 1, 4);
-                        AddSubjectLogic(subName, mark, credit);
-                        strcpy(statusMsg, "Subject added & saved to gpa_result.txt!");
+                        int mark = 0, credit = 0;
+                        if (!InputTextDx("科目名を入力してください:", subName, 49)) {
+                            strcpy(statusMsg, "キャンセルしました。");
+                        }
+                        else if (!InputNumberDx("点数を入力してください（0?100）:", 0, 100, &mark)) {
+                            strcpy(statusMsg, "キャンセルしました。");
+                        }
+                        else if (!InputNumberDx("単位数を入力してください（1?4）:", 1, 4, &credit)) {
+                            strcpy(statusMsg, "キャンセルしました。");
+                        }
+                        else {
+                            AddSubjectLogic(subName, mark, credit);
+                            strcpy(statusMsg, "科目を追加して gpa_result.txt に保存しました。");
+                        }
                     }
                 }
                 else if (IsInside(mx, my, 450, 550, 140, 38)) {
                     ClearGpaLogic();
-                    strcpy(statusMsg, "All GPA subjects cleared.");
+                    strcpy(statusMsg, "すべての科目データを削除しました。");
+                }
+            }
+
+            // 単語帳イベント
+            if (IsUserAuthenticated() && currentScreen == DICTIONARY && mousePressed) {
+                if (IsInside(mx, my, 270, 175, 115, 38)) {
+                    char w[50] = "", def[100] = "";
+                    if (!InputTextDx("追加する単語を入力してください:", w, 49)) {
+                        strcpy(statusMsg, "キャンセルしました。");
+                    }
+                    else if (!InputTextDx("意味・説明を入力してください:", def, 99)) {
+                        strcpy(statusMsg, "キャンセルしました。");
+                    }
+                    else if (AddWordEntry(w, def)) {
+                        selectedDictIndex = dictCount - 1;
+                        strcpy(statusMsg, "単語を dictionary.txt に追加しました。");
+                    }
+                    else {
+                        strcpy(statusMsg, "エラー: 空欄・数字のみ・重複単語は追加できません。");
+                    }
+                }
+                else if (IsInside(mx, my, 395, 175, 105, 38)) {
+                    if (InputTextDx("検索する単語（空欄で全件）:", dictSearchQuery, 49)) {
+                        if (dictSearchQuery[0] != '\0') {
+                            int idx = FindWordIndex(dictSearchQuery);
+                            if (idx != -1) {
+                                selectedDictIndex = idx;
+                                sprintf(statusMsg, "「%s」が見つかりました。", dictData[idx].word);
+                            }
+                            else {
+                                sprintf(statusMsg, "「%s」は見つかりませんでした。", dictSearchQuery);
+                            }
+                        }
+                        else {
+                            strcpy(statusMsg, "すべての単語を表示中");
+                        }
+                    }
+                    else {
+                        strcpy(statusMsg, "検索をキャンセルしました。");
+                    }
+                }
+                else if (IsInside(mx, my, 510, 175, 105, 38)) {
+                    char w[50] = "", newDef[100] = "";
+                    if (!InputTextDx("意味を更新する単語を入力してください:", w, 49)) {
+                        strcpy(statusMsg, "キャンセルしました。");
+                    }
+                    else if (!InputTextDx("新しい意味を入力してください:", newDef, 99)) {
+                        strcpy(statusMsg, "キャンセルしました。");
+                    }
+                    else if (UpdateWordDefinition(w, newDef)) {
+                        int idx = FindWordIndex(w);
+                        if (idx != -1) selectedDictIndex = idx;
+                        strcpy(statusMsg, "単語の意味を更新しました。");
+                    }
+                    else {
+                        strcpy(statusMsg, "エラー: 単語が見つからないか、意味が空です。");
+                    }
+                }
+                else if (IsInside(mx, my, 625, 175, 105, 38)) {
+                    char w[50] = "";
+                    if (!InputTextDx("削除する単語を入力してください:", w, 49)) {
+                        strcpy(statusMsg, "キャンセルしました。");
+                    }
+                    else if (DeleteWordEntry(w)) {
+                        if (selectedDictIndex >= dictCount) {
+                            selectedDictIndex = (dictCount > 0) ? dictCount - 1 : 0;
+                        }
+                        strcpy(statusMsg, "単語を削除しました。");
+                    }
+                    else {
+                        strcpy(statusMsg, "エラー: 指定された単語が見つかりません。");
+                    }
+                }
+                else if (IsInside(mx, my, 740, 175, 125, 38)) {
+                    char w[50] = "";
+                    if (dictCount > 0 && selectedDictIndex >= 0 && selectedDictIndex < dictCount) {
+                        strcpy(w, dictData[selectedDictIndex].word);
+                    }
+                    if (!InputTextDx("お気に入りを切り替える単語（選択中のままならEnter）:", w, 49)) {
+                        strcpy(statusMsg, "キャンセルしました。");
+                    }
+                    else {
+                        int idx = FindWordIndex(w);
+                        if (idx != -1) {
+                            bool nextFav = !dictData[idx].isFavorite;
+                            if (ToggleFavoriteDictWord(dictData[idx].word, nextFav)) {
+                                selectedDictIndex = idx;
+                                sprintf(statusMsg, "「%s」を%s",
+                                    dictData[idx].word,
+                                    nextFav ? "お気に入りに追加しました。" : "お気に入りから外しました。");
+                            }
+                        }
+                        else {
+                            strcpy(statusMsg, "エラー: 指定された単語が見つかりません。");
+                        }
+                    }
+                }
+                else if (IsInside(mx, my, 875, 175, 115, 38)) {
+                    dictSearchQuery[0] = '\0';
+                    LoadDictionaryFile();
+                    selectedDictIndex = 0;
+                    strcpy(statusMsg, "すべての単語を表示中");
+                }
+                else {
+                    int shown = 0;
+                    for (int i = 0; i < dictCount && shown < 8; i++) {
+                        if (DictContainsIgnoreCase(dictData[i].word, dictSearchQuery)) {
+                            int itemY = 280 + shown * 32;
+                            if (IsInside(mx, my, 285, itemY - 4, 320, 26)) {
+                                selectedDictIndex = i;
+                                sprintf(statusMsg, "「%s」を選択中%s",
+                                    dictData[i].word,
+                                    dictData[i].isFavorite ? "（お気に入り）" : "");
+                            }
+                            shown++;
+                        }
+                    }
                 }
             }
         }
 
-        /* ==================== RENDERING ==================== */
+        /* ==================== 描画処理 ==================== */
         ClearDrawScreen();
-        DrawBox(0, 0, SCREEN_W, SCREEN_H, COLOR_BG, TRUE);
+        DrawBox(0, 0, SCREEN_W, SCREEN_H, C_BG, TRUE);
         DrawHeader();
 
-        if (!isLoggedIn || currentScreen == LOGIN || currentScreen == REGISTER) {
+        if (!IsUserAuthenticated() || currentScreen == LOGIN || currentScreen == REGISTER) {
             DrawAuthScreen(currentScreen, 0);
         }
         else {
