@@ -299,13 +299,15 @@ int deleteWords(){
 
 //update Word
 
- int updateWords(){
+int updateWords(){
     char u_word[50];
     char u_def[50];
     int id = nextId();
     int user_id = 0;
     int found_id =0;
-    char user_choice[0];
+    char user_choice;
+    // string.h 
+    // if statement 
 
     FILE *s_fptr =fopen("dictionary.txt","r");
     
@@ -354,7 +356,7 @@ int deleteWords(){
                 //user permission
                 printf("Do you want to update this word(Y/n):>>");
                 scanf("%s",user_choice);
-                if(user_choice[0] == 'Y' || user_choice[0] == 'y'){
+                if(user_choice == 'Y' || user_choice == 'y'){
                     printf("Enter your update word:");
                     scanf(" %[^\n]",user_update_word);
 
@@ -370,10 +372,8 @@ int deleteWords(){
                     exit(1);
                 }
             }else{
-                 fprintf(u_update,"%d|%s|%s\n",db_id,word,def);
-            }
-
-           
+                fprintf(u_update,"%d|%s|%s\n",db_id,word,def);
+            }           
         };
     if(found_id == 0) printf("Update data not found!");
     }
