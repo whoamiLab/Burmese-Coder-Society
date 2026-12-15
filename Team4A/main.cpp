@@ -93,6 +93,19 @@ bool IsInside(int mx, int my, int x, int y, int w, int h)
         my >= y && my <= y + h;
 }
 
+/* 入力中の文字列の末尾に点滅カーソルを描画する */
+static void DrawInputCursor(int x, int y, const char* text)
+{
+    if (text == NULL) return;
+
+    // 約500ミリ秒ごとに表示・非表示を切り替える
+    if ((GetNowCount() / 500) % 2 == 0) {
+        int textWidth = GetDrawStringWidth(text, (int)strlen(text));
+        int cursorX = x + textWidth;
+        DrawLine(cursorX, y, cursorX, y + 22, C_CYAN);
+    }
+}
+
 static int gActiveAuthScreen = LOGIN;
 static int gActiveAuthField = 0;
 
@@ -266,6 +279,7 @@ bool InputTextDx(const char* prompt, char* buffer, int maxLen) {
         DrawString(boxX + 20, boxY + 18, prompt, C_WHITE);
         DrawBox(boxX + 20, boxY + 50, boxX + 480, boxY + 84, C_CARD, TRUE);
         DrawString(boxX + 30, boxY + 59, buffer, C_WHITE);
+        DrawInputCursor(boxX + 30, boxY + 59, buffer);
         DrawString(boxX + 20, boxY + 92, "Enter: 確定  |  枠外クリックまたはESC: キャンセル", C_MUTED);
         ScreenFlip();
         WaitTimer(16);
@@ -346,6 +360,7 @@ bool InputNumberDx(const char* prompt, int minVal, int maxVal, int* outVal) {
         DrawString(boxX + 20, boxY + 18, prompt, C_WHITE);
         DrawBox(boxX + 20, boxY + 50, boxX + 480, boxY + 84, C_CARD, TRUE);
         DrawString(boxX + 30, boxY + 59, numBuf, C_WHITE);
+        DrawInputCursor(boxX + 30, boxY + 59, numBuf);
         DrawString(boxX + 20, boxY + 92, "Enter: 確定  |  枠外クリックまたはESC: キャンセル", C_MUTED);
         ScreenFlip();
         WaitTimer(16);
@@ -674,6 +689,9 @@ void DrawAuthScreen(int screen, int activeField)
     DrawBox(565, 245, 565 + 290, 245 + 40, (activeField == 1) ? C_CYAN : C_BORDER, FALSE);
     DrawString(577, 256, inputUser[0] ? inputUser : "クリックしてユーザー名を入力",
         inputUser[0] ? C_WHITE : C_MUTED);
+    if (activeField == 1) {
+        DrawInputCursor(577, 256, inputUser);
+    }
 
     char maskedPass[50] = "";
     int pLen = (int)strlen(inputPass);
@@ -685,6 +703,9 @@ void DrawAuthScreen(int screen, int activeField)
     DrawBox(565, 305, 565 + 290, 305 + 40, (activeField == 2) ? C_CYAN : C_BORDER, FALSE);
     DrawString(577, 316, inputPass[0] ? maskedPass : "クリックしてパスワードを入力",
         inputPass[0] ? C_WHITE : C_MUTED);
+    if (activeField == 2) {
+        DrawInputCursor(577, 316, maskedPass);
+    }
 
     if (screen == REGISTER) {
         char maskedConfirm[50] = "";
@@ -697,6 +718,9 @@ void DrawAuthScreen(int screen, int activeField)
         DrawBox(565, 365, 565 + 290, 365 + 40, (activeField == 3) ? C_CYAN : C_BORDER, FALSE);
         DrawString(577, 376, inputConfirmPass[0] ? maskedConfirm : "もう一度パスワードを入力",
             inputConfirmPass[0] ? C_WHITE : C_MUTED);
+        if (activeField == 3) {
+            DrawInputCursor(577, 376, maskedConfirm);
+        }
 
         DrawButton(565, 430, 135, 42, "登録する", C_GREEN);
         DrawButton(715, 430, 140, 42, "< ログインへ", C_CARD);
