@@ -448,7 +448,7 @@ void DrawHome(void)
     };
 
     char welcomeText[140];
-    sprintf(welcomeText, "ようこそ、%sさん（2026/12/14）", authSession.loggedInUser);
+    sprintf(welcomeText, "ようこそ、%sさん", authSession.loggedInUser);
 
     DrawString(270, 85, welcomeText, C_CYAN);
     DrawString(270, 119, "ホーム", C_WHITE);
@@ -472,6 +472,34 @@ void DrawTableHeader(int x, int y, int w, const char* text)
 {
     DrawBox(x, y, x + w, y + 34, GetColor(24, 55, 105), TRUE);
     DrawString(x + 12, y + 8, text, C_WHITE);
+}
+
+/* 大文字・小文字を区別せずに部分一致検索する */
+int ContainsIgnoreCase(const char* text, const char* query)
+{
+    if (text == NULL || query == NULL) {
+        return 0;
+    }
+
+    // 検索文字列が空なら全件表示
+    if (query[0] == '\0') {
+        return 1;
+    }
+
+    int textLen = (int)strlen(text);
+    int queryLen = (int)strlen(query);
+
+    if (queryLen > textLen) {
+        return 0;
+    }
+
+    for (int i = 0; i <= textLen - queryLen; i++) {
+        if (_strnicmp(text + i, query, queryLen) == 0) {
+            return 1;
+        }
+    }
+
+    return 0;
 }
 
 /* 各機能画面（やることリスト・蔵書管理・成績GPA・単語帳）を描画する */
@@ -517,6 +545,7 @@ void DrawModule(int screen)
         char lineBuf[256];
         int row = 0;
 
+        // table display for to do list
         if (screen == TODO) {
             DrawTableHeader(285, 250, 870, "ID      件名                    メモ                        登録日");
             for (int i = 0; i < todoCount && row < 6; i++) {
@@ -529,6 +558,7 @@ void DrawModule(int screen)
             }
             if (row == 0) DrawString(300, 300, "該当するタスクがありません。", C_MUTED);
         }
+        // table display for books
         else {
             DrawTableHeader(285, 250, 870, "ID        書名                       著者                 価格（円）");
             for (int i = 0; i < bookCount && row < 6; i++) {
