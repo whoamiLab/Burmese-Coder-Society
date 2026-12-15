@@ -1,125 +1,606 @@
-#include<stdio.h>
-#include<ctype.h>
-#include<string.h>
-#define SUBJECT 2
+#include <stdio.h>
+#include <string.h>
+#include <ctype.h>
 
-////save results to file
-int saveToFile(const char *filename, char subject[][200], int mark[], int gradePoint[], int credit[], int totalPoint, int totalCredit, double GPA){
-    FILE *fp = fopen(filename, "w");
-    if(fp == NULL){
-        printf("Error: cannot open file %s\n", filename);
-        return 0;
+#define MAX_SUBJECT 10
+#define MAX 100
+
+
+// Store information about one subject
+typedef struct {
+    char name[200];
+    int mark;
+    int gradePoint;
+    char letterGrade;
+} Subject;
+
+
+// Store one complete GPA record
+typedef struct {
+    char date[20];
+    int subjectCount;
+    Subject sub[MAX_SUBJECT];
+    int totalPoint;
+    double GPA;
+} Record;
+
+
+// Get the letter grade based on marks
+char getLetterGrade(int mark) {
+
+    if (mark >= 90) {
+        return 'A';
+    } else if (mark >= 80) {
+        return 'B';
+    } else if (mark >= 70) {
+        return 'C';
+    } else if (mark >= 60) {
+        return 'D';
+    } else {
+        return 'F';
     }
- 
-    fprintf(fp, "---------------------------------------------------------------------\n");
-    fprintf(fp, "   %-27s %12s %12s %12s\n", "Subject", "Marks", "Grade", "Credits");
-    for(int k = 0; k < SUBJECT; k++){
-        fprintf(fp, "%d. %-26s%12d%12d%12d\n", k+1, subject[k], mark[k], gradePoint[k], credit[k]);
-    }
-    fprintf(fp, "---------------------------------------------------------------------\n\n");
-    fprintf(fp, "*TotalPoint: %d\n", totalPoint);
-    fprintf(fp, "*TotalCredit: %d\n", totalCredit);
-    fprintf(fp, "*Your GPA: %.2f\n", GPA);
- 
-    if(fclose(fp) != 0){
-        printf("Error: failed to close file %s\n", filename);
-        return 0;
-    }
-    return 1;
 }
 
 
-/* mainï¿½Öï¿½------------------------------------------------------------------ */
-int main(void){
+// Get the GPA evaluation
+const char *getGPAEvaluation(double GPA) {
 
-    int totalPoint =0;
-    int totalCredit = 0;
-    int gradePoint[SUBJECT];
-    char subject[SUBJECT][200];
-    char upperSubject[SUBJECT][200];
-    int mark[SUBJECT];
-    int credit[SUBJECT];
-    double GPA;
+    if (GPA >= 3.50) {
+        return "G";
+    } else if (GPA >= 3.00) {
+        return "—D";
+    } else if (GPA >= 2.00) {
+        return "—Ç";
+    } else if (GPA >= 1.00) {
+        return "‰Â";
+    } else {
+        return "•s‰Â";
+    }
+}
 
-    for(int i = 0; i < SUBJECT ; i++){
-        //name
-        //marks
-        //credit
 
-        printf("Enter Subject: ");
-        scanf(" %199[^\n]", subject[i]);
+// Calculate grade points and GPA
+void calculate(Record records[], int n) {
 
-        int j=0;
-        while(subject[i][j] != '\0'){
-            upperSubject[i][j] = toupper((unsigned char)subject[i][j]);
+    records[n].totalPoint = 0;
+
+    for (int i = 0; i < records[n].subjectCount; i++) {
+
+        int mark = records[n].sub[i].mark;
+
+        if (mark >= 90) {
+            records[n].sub[i].gradePoint = 4;
+        } else if (mark >= 80) {
+            records[n].sub[i].gradePoint = 3;
+        } else if (mark >= 70) {
+            records[n].sub[i].gradePoint = 2;
+        } else if (mark >= 60) {
+            records[n].sub[i].gradePoint = 1;
+        } else {
+            records[n].sub[i].gradePoint = 0;
+        }
+
+        records[n].sub[i].letterGrade = getLetterGrade(mark);
+
+        records[n].totalPoint += records[n].sub[i].gradePoint;
+    }
+
+    if (records[n].subjectCount > 0) {
+        records[n].GPA =
+            (double)records[n].totalPoint / records[n].subjectCount;
+    } else {
+        records[n].GPA = 0.0;
+    }
+}
+
+
+// Enter one new GPA record
+void inputRecord(Record records[], int n) {
+
+    int y, m, d;
+
+    printf("“o˜^“ú‚ğ“ü—Í‚µ‚Ä‚­‚¾‚³‚¢iYYYY-MM-DDjF");
+    scanf("%19s", records[n].date);
+
+    while (
+        strlen(records[n].date) != 10 ||
+        sscanf(records[n].date, "%d-%d-%d", &y, &m, &d) != 3 ||
+        records[n].date[4] != '-' ||
+        records[n].date[7] != '-' ||
+        m < 1 || m > 12 ||
+        d < 1 || d > 31
+    ) {
+        printf("“ú•t‚ÌŒ`®‚ª³‚µ‚­‚ ‚è‚Ü‚¹‚ñBYYYY-MM-DDŒ`®‚Å“ü—Í‚µ‚Ä‚­‚¾‚³‚¢F");
+        scanf("%19s", records[n].date);
+    }
+
+    printf("‰È–Ú”‚ğ“ü—Í‚µ‚Ä‚­‚¾‚³‚¢i1`%djF", MAX_SUBJECT);
+    scanf("%d", &records[n].subjectCount);
+
+    while (
+        records[n].subjectCount < 1 ||
+        records[n].subjectCount > MAX_SUBJECT
+    ) {
+        printf("‰È–Ú”‚Í1`%d‚Ì”ÍˆÍ‚Å“ü—Í‚µ‚Ä‚­‚¾‚³‚¢F", MAX_SUBJECT);
+        scanf("%d", &records[n].subjectCount);
+    }
+
+    for (int i = 0; i < records[n].subjectCount; i++) {
+
+        printf("\n--- ‰È–Ú%d ---\n", i + 1);
+
+        printf("‰È–Ú–¼‚ğ“ü—Í‚µ‚Ä‚­‚¾‚³‚¢F");
+        scanf(" %199[^\n]", records[n].sub[i].name);
+
+        // Convert the subject name to uppercase
+        int j = 0;
+
+        while (records[n].sub[i].name[j] != '\0') {
+            records[n].sub[i].name[j] =
+                (char)toupper(
+                    (unsigned char)records[n].sub[i].name[j]
+                );
             j++;
         }
 
-        printf("Enter marks: ");
-        scanf("%d", &mark[i]);
-        while(mark[i] >100 || mark[i] < 0){
-            printf("Enter marks(0~100)!: ");
-            scanf("%d", &mark[i]);
+        printf("“_”‚ğ“ü—Í‚µ‚Ä‚­‚¾‚³‚¢F");
+        scanf("%d", &records[n].sub[i].mark);
+
+        while (
+            records[n].sub[i].mark > 100 ||
+            records[n].sub[i].mark < 0
+        ) {
+            printf("“_”‚Í0`100‚Ì”ÍˆÍ‚Å“ü—Í‚µ‚Ä‚­‚¾‚³‚¢F");
+            scanf("%d", &records[n].sub[i].mark);
+        }
+    }
+
+    calculate(records, n);
+}
+
+
+// Write one record into an opened file
+void writeRecord(FILE *fp, Record records[], int n) {
+
+    fprintf(fp, "%s\n", records[n].date);
+    fprintf(fp, "%d\n", records[n].subjectCount);
+
+    for (int i = 0; i < records[n].subjectCount; i++) {
+        fprintf(fp, "%s\n", records[n].sub[i].name);
+        fprintf(fp, "%d\n", records[n].sub[i].mark);
+    }
+}
+
+
+// Save one new record at the end of the file
+void saveRecord(Record records[], int n) {
+
+    FILE *fp = fopen("gpa_data.txt", "a");
+
+    if (fp == NULL) {
+        printf("ƒGƒ‰[Fƒtƒ@ƒCƒ‹‚ğŠJ‚¯‚Ü‚¹‚ñB\n");
+        return;
+    }
+
+    writeRecord(fp, records, n);
+
+    fclose(fp);
+
+    printf("‹L˜^‚ğ’Ç‰Á‚µ‚Ü‚µ‚½B\n");
+    printf("gpa_data.txt ‚É•Û‘¶‚µ‚Ü‚µ‚½B\n");
+}
+
+
+// Save all records again
+void saveAllRecords(Record records[], int count) {
+
+    FILE *fp = fopen("gpa_data.txt", "w");
+
+    if (fp == NULL) {
+        printf("ƒGƒ‰[Fƒtƒ@ƒCƒ‹‚ğŠJ‚¯‚Ü‚¹‚ñB\n");
+        return;
+    }
+
+    for (int k = 0; k < count; k++) {
+        writeRecord(fp, records, k);
+    }
+
+    fclose(fp);
+}
+
+
+// Load saved records when the program starts
+int loadRecords(Record records[]) {
+
+    int count = 0;
+
+    FILE *fp = fopen("gpa_data.txt", "r");
+
+    if (fp == NULL) {
+        return 0;
+    }
+
+    while (
+        count < MAX &&
+        fscanf(fp, "%19s", records[count].date) == 1
+    ) {
+
+        if (
+            fscanf(fp, "%d", &records[count].subjectCount) != 1 ||
+            records[count].subjectCount < 1 ||
+            records[count].subjectCount > MAX_SUBJECT
+        ) {
+            printf("ŒxFƒtƒ@ƒCƒ‹Œ`®‚ª³‚µ‚­‚È‚¢‚½‚ßA“Ç‚İ‚İ‚ğ’†~‚µ‚Ü‚·B\n");
+            break;
         }
 
-       
-        printf("Enter credit: ");
-        scanf("%d", &credit[i]);
-        while(credit[i]>4 || credit[i]<1){
-            printf("Enter credit(1~4)!: ");
-            scanf("%d", &credit[i]);
-        }
-        
-        
-        //grade level 
-        if(mark[i]>= 90){
-            gradePoint[i]= 4;
-        }else if(mark[i]>= 80){
-            gradePoint[i] = 3;
-        }else if(mark[i] >= 70){
-            gradePoint[i] = 2;
-        }else if(mark [i]>= 60){
-            gradePoint[i] = 1;
-        }else{
-            gradePoint[i] = 0;
+        int valid = 1;
+
+        for (int i = 0; i < records[count].subjectCount; i++) {
+
+            if (
+                fscanf(
+                    fp, " %199[^\n]",
+                    records[count].sub[i].name
+                ) != 1 ||
+                fscanf(
+                    fp, "%d",
+                    &records[count].sub[i].mark
+                ) != 1
+            ) {
+                valid = 0;
+                break;
+            }
         }
 
+        if (!valid) {
+            printf("ŒxFƒtƒ@ƒCƒ‹“à‚Ì‹L˜^‚ª•sŠ®‘S‚Å‚·B\n");
+            break;
+        }
 
-        //sum of all point and credit
-        totalPoint += gradePoint[i] * credit[i];
-        totalCredit += credit[i];
+        calculate(records, count);
+
+        count++;
     }
 
-    printf("---------------------------------------------------------------------\n");
-    //use loop to result
-    printf("   %-27s %12s %12s %12s\n","Subject", "Marks", "Grade", "Credits");
-    for(int j = 0; j < SUBJECT; j++){ 
-        printf("%d. %-26s",j+1,upperSubject[j]);
-        printf("%12d", mark[j]);
-        printf("%12d", gradePoint[j]);
-        printf("%12d", credit[j]);
-        printf("\n");
+    fclose(fp);
+
+    return count;
+}
+
+
+// Display all GPA records
+void showRecords(Record records[], int count) {
+
+    if (count == 0) {
+        printf("‹L˜^‚ª‚ ‚è‚Ü‚¹‚ñB\n");
+        return;
     }
-    printf("---------------------------------------------------------------------\n\n");
 
-    printf("*TotalPoint: %d\n", totalPoint);
-    printf("*TotalCredit: %d\n", totalCredit);
+    for (int k = 0; k < count; k++) {
 
-    //GPA calculation
-    if (totalCredit > 0) {
-        GPA = (double) totalPoint / totalCredit;
-    } else {
-        GPA = 0.00;
+        printf("\n=====================================================================\n");
+        printf("‹L˜^”Ô†F%d   “ú•tF%s\n", k + 1, records[k].date);
+        printf("---------------------------------------------------------------------\n");
+
+        printf(
+            "   %-25s %10s %10s %10s\n",
+            "‰È–Ú–¼", "“_”", "•]‰¿“_", "¬Ñ"
+        );
+
+        for (int i = 0; i < records[k].subjectCount; i++) {
+
+            printf("%d. %-24s", i + 1, records[k].sub[i].name);
+            printf("%10d", records[k].sub[i].mark);
+            printf("%10d", records[k].sub[i].gradePoint);
+            printf("%10c\n", records[k].sub[i].letterGrade);
+        }
+
+        printf("---------------------------------------------------------------------\n");
+        printf("‡Œv•]‰¿ƒ|ƒCƒ“ƒgF%d\n", records[k].totalPoint);
+        printf("GPAF%.2f\n", records[k].GPA);
+        printf("GPA•]‰¿F%s\n", getGPAEvaluation(records[k].GPA));
     }
-    printf("\n===== GPA Results =====\n");
-    printf("*Your GPA: %.2f\n", GPA);
+}
 
 
-      //store data to file
-    if(saveToFile("gpa_result.txt", subject, mark, gradePoint, credit, totalPoint, totalCredit, GPA)){
-        printf("\nData saved to gpa_result.txt\n");
+// Search for a record using its date
+void searchByDate(Record records[], int count) {
+
+    char searchDate[20];
+    int found = 0;
+
+    if (count == 0) {
+        printf("ŒŸõ‚Å‚«‚é‹L˜^‚ª‚ ‚è‚Ü‚¹‚ñB\n");
+        return;
     }
-    
-    
+
+    printf("ŒŸõ‚·‚é“ú•t‚ğ“ü—Í‚µ‚Ä‚­‚¾‚³‚¢iYYYY-MM-DDjF");
+    scanf("%19s", searchDate);
+
+    for (int k = 0; k < count; k++) {
+
+        if (strcmp(records[k].date, searchDate) == 0) {
+
+            printf("\n‹L˜^‚ªŒ©‚Â‚©‚è‚Ü‚µ‚½B\n");
+
+            printf("\n=====================================================================\n");
+            printf("‹L˜^”Ô†F%d   “ú•tF%s\n", k + 1, records[k].date);
+            printf("---------------------------------------------------------------------\n");
+
+            printf(
+                "   %-25s %10s %10s %10s\n",
+                "‰È–Ú–¼", "“_”", "•]‰¿“_", "¬Ñ"
+            );
+
+            for (int i = 0; i < records[k].subjectCount; i++) {
+
+                printf("%d. %-24s", i + 1, records[k].sub[i].name);
+                printf("%10d", records[k].sub[i].mark);
+                printf("%10d", records[k].sub[i].gradePoint);
+                printf("%16c\n", records[k].sub[i].letterGrade);
+            }
+
+            printf("---------------------------------------------------------------------\n");
+            printf("‡Œv•]‰¿ƒ|ƒCƒ“ƒgF%d\n", records[k].totalPoint);
+            printf("GPAF%.2f\n", records[k].GPA);
+            printf("GPA•]‰¿F%s\n", getGPAEvaluation(records[k].GPA));
+
+            found = 1;
+            break;
+        }
+    }
+
+    if (!found) {
+        printf("%s ‚Ì‹L˜^‚ÍŒ©‚Â‚©‚è‚Ü‚¹‚ñ‚Å‚µ‚½B\n", searchDate);
+    }
+}
+
+
+// Delete one record
+int deleteRecord(Record records[], int count) {
+
+    int num;
+    char sure;
+
+    if (count == 0) {
+        printf("íœ‚Å‚«‚é‹L˜^‚ª‚ ‚è‚Ü‚¹‚ñB\n");
+        return count;
+    }
+
+    printf("\n--- ‹L˜^ˆê—— ---\n");
+
+    for (int k = 0; k < count; k++) {
+        printf(
+            "%d. %s   GPAF%.2f\n",
+            k + 1, records[k].date, records[k].GPA
+        );
+    }
+
+    printf("íœ‚·‚é‹L˜^”Ô†‚ğ“ü—Í‚µ‚Ä‚­‚¾‚³‚¢i0FƒLƒƒƒ“ƒZƒ‹jF");
+    scanf("%d", &num);
+
+    while (num < 0 || num > count) {
+        printf("‹L˜^”Ô†‚Í0`%d‚Ì”ÍˆÍ‚Å“ü—Í‚µ‚Ä‚­‚¾‚³‚¢F", count);
+        scanf("%d", &num);
+    }
+
+    if (num == 0) {
+        printf("ƒLƒƒƒ“ƒZƒ‹‚µ‚Ü‚µ‚½B\n");
+        return count;
+    }
+
+    printf(
+        "‹L˜^%di%sj‚ğíœ‚µ‚Ü‚·‚©HiyF‚Í‚¢ / nF‚¢‚¢‚¦jF",
+        num, records[num - 1].date
+    );
+    scanf(" %c", &sure);
+
+    if (sure != 'y' && sure != 'Y') {
+        printf("ƒLƒƒƒ“ƒZƒ‹‚µ‚Ü‚µ‚½B\n");
+        return count;
+    }
+
+    for (int k = num - 1; k < count - 1; k++) {
+        records[k] = records[k + 1];
+    }
+
+    count--;
+
+    saveAllRecords(records, count);
+
+    printf("‹L˜^‚ğíœ‚µ‚Ü‚µ‚½B\n");
+
+    return count;
+}
+
+
+// Sort records by GPA
+void sortByGPA(Record records[], int count, int order) {
+
+    for (int i = 0; i < count - 1; i++) {
+
+        for (int j = 0; j < count - 1 - i; j++) {
+
+            int shouldSwap = 0;
+
+            if (
+                order == 1 &&
+                records[j].GPA > records[j + 1].GPA
+            ) {
+                shouldSwap = 1;
+            }
+
+            else if (
+                order == 2 &&
+                records[j].GPA < records[j + 1].GPA
+            ) {
+                shouldSwap = 1;
+            }
+
+            if (shouldSwap) {
+
+                Record temp = records[j];
+                records[j] = records[j + 1];
+                records[j + 1] = temp;
+            }
+        }
+    }
+}
+
+
+// Sort records by date
+void sortByDate(Record records[], int count, int order) {
+
+    for (int i = 0; i < count - 1; i++) {
+
+        for (int j = 0; j < count - 1 - i; j++) {
+
+            int result = strcmp(
+                records[j].date,
+                records[j + 1].date
+            );
+
+            int shouldSwap = 0;
+
+            if (order == 1 && result > 0) {
+                shouldSwap = 1;
+            }
+
+            else if (order == 2 && result < 0) {
+                shouldSwap = 1;
+            }
+
+            if (shouldSwap) {
+
+                Record temp = records[j];
+                records[j] = records[j + 1];
+                records[j + 1] = temp;
+            }
+        }
+    }
+}
+
+
+// Main function
+int main(void) {
+
+    static Record records[MAX];
+
+    int count = loadRecords(records);
+
+    int choice = -1;
+
+    while (choice != 0) {
+
+        printf("\n===== GPAŠÇ—ƒƒjƒ…[ =====\n");
+        printf("1. ‹L˜^‚ğ’Ç‰Á\n");
+        printf("2. ‚·‚×‚Ä‚Ì‹L˜^‚ğ•\¦\n");
+        printf("3. GPA‡‚É•À‚×‘Ö‚¦\n");
+        printf("4. “ú•t‡‚É•À‚×‘Ö‚¦\n");
+        printf("5. ‹L˜^‚ğíœ\n");
+        printf("6. “ú•t‚Å‹L˜^‚ğŒŸõ\n");
+        printf("0. I—¹\n");
+        printf("‘I‘ğ: ");
+
+        if (scanf("%d", &choice) != 1) {
+            printf("“ü—Í‚ª³‚µ‚­‚ ‚è‚Ü‚¹‚ñB\n");
+            return 1;
+        }
+
+        // Add a new record
+        if (choice == 1) {
+
+            if (count >= MAX) {
+                printf("‹L˜^Œ”‚ªãŒÀ‚É’B‚µ‚Ä‚¢‚Ü‚·B\n");
+            } else {
+                inputRecord(records, count);
+                saveRecord(records, count);
+                count++;
+            }
+        }
+
+        // Display every record
+        else if (choice == 2) {
+            showRecords(records, count);
+        }
+
+        // Sort by GPA
+        else if (choice == 3) {
+
+            int order;
+
+            printf("\n--- GPA‡‚É•À‚×‘Ö‚¦ ---\n");
+            printf("1. ¸‡i’á‚¢‡j\n");
+            printf("2. ~‡i‚‚¢‡j\n");
+            printf("‘I‘ğ‚µ‚Ä‚­‚¾‚³‚¢F");
+
+            if (scanf("%d", &order) != 1) {
+                printf("“ü—Í‚ª³‚µ‚­‚ ‚è‚Ü‚¹‚ñB\n");
+                return 1;
+            }
+
+            if (order == 1 || order == 2) {
+
+                sortByGPA(records, count, order);
+
+                saveAllRecords(records, count);
+
+                showRecords(records, count);
+
+            } else {
+                printf("1‚Ü‚½‚Í2‚ğ‘I‘ğ‚µ‚Ä‚­‚¾‚³‚¢B\n");
+            }
+        }
+
+        // Sort by date
+        else if (choice == 4) {
+
+            int order;
+
+            printf("\n--- “ú•t‡‚É•À‚×‘Ö‚¦ ---\n");
+            printf("1. ¸‡iŒÃ‚¢“ú•t‚©‚çV‚µ‚¢“ú•tj\n");
+            printf("2. ~‡iV‚µ‚¢“ú•t‚©‚çŒÃ‚¢“ú•tj\n");
+            printf("‘I‘ğ‚µ‚Ä‚­‚¾‚³‚¢F");
+
+            if (scanf("%d", &order) != 1) {
+                printf("“ü—Í‚ª³‚µ‚­‚ ‚è‚Ü‚¹‚ñB\n");
+                return 1;
+            }
+
+            if (order == 1 || order == 2) {
+
+                sortByDate(records, count, order);
+
+                saveAllRecords(records, count);
+
+                showRecords(records, count);
+
+            } else {
+                printf("1‚Ü‚½‚Í2‚ğ‘I‘ğ‚µ‚Ä‚­‚¾‚³‚¢B\n");
+            }
+        }
+
+        // Delete a record
+        else if (choice == 5) {
+            count = deleteRecord(records, count);
+        }
+
+        // Search for one record by date
+        else if (choice == 6) {
+            searchByDate(records, count);
+        }
+
+        // Exit the program
+        else if (choice == 0) {
+            printf("ƒvƒƒOƒ‰ƒ€‚ğI—¹‚µ‚Ü‚·B\n");
+        }
+
+        // Handle an invalid menu number
+        else {
+            printf("0`6‚Ì”Ô†‚ğ‘I‘ğ‚µ‚Ä‚­‚¾‚³‚¢B\n");
+        }
+    }
+
     return 0;
 }
