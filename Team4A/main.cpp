@@ -454,7 +454,7 @@ void DrawHome(void)
     const char* desc[] = {
         "追加時に本日（2026/12/14）を自動登録",
         "所有している本の情報を管理",
-        "科目・点数・単位からGPAを計算",
+        "登録科目数を指定し、全科目のGPAを計算",
         "単語の追加・検索・更新・削除・お気に入り"
     };
 
@@ -536,7 +536,7 @@ void DrawModule(int screen)
         break;
     case GPA:
         title = "成績・GPA管理";
-        subtitle = "科目名・点数・単位数を入力してGPAを計算します。";
+        subtitle = "科目をまとめて登録し、登録日・今回のGPAを履歴として保存します。";
         break;
     case DICTIONARY:
         title = "単語帳";
@@ -592,40 +592,69 @@ void DrawModule(int screen)
     else if (screen == GPA) {
         DrawPanel(270, 175, 550, 350, C_PANEL);
         DrawPanel(845, 175, 325, 350, C_PANEL);
-        DrawString(295, 195, "登録科目一覧", C_CYAN);
 
-        int totalPoint = 0, totalCredit = 0;
-        char buf[128];
-
-        for (int i = 0; i < subCount; i++) {
-            sprintf(buf, "%d. %-20s (%d単位)", i + 1, subList[i].name, subList[i].credit);
-            DrawString(295, 240 + i * 33, buf, C_WHITE);
-
-            sprintf(buf, "%3d点 [GP:%d]", subList[i].mark, subList[i].gradePoint);
-            DrawString(645, 240 + i * 33, buf, C_GREEN);
-
-            totalPoint += subList[i].gradePoint * subList[i].credit;
-            totalCredit += subList[i].credit;
+        const SubjectInfo* displaySubjects = subList;
+        int displayCount = subCount;
+        char buf[180];
+        if (selectedGpaBatchIndex >= 0 && selectedGpaBatchIndex < gpaBatchCount) {
+            GpaBatch* selected = &gpaBatches[selectedGpaBatchIndex];
+            displaySubjects = selected->subjects;
+            displayCount = selected->subjectCount;
+            sprintf(buf, "履歴 #%d  %s（この回の登録内容）", selectedGpaBatchIndex + 1, selected->date);
         }
-        if (subCount == 0) {
-            DrawString(295, 245, "登録されている科目はありません。", C_MUTED);
+        else {
+            sprintf(buf, "全登録科目一覧（最新8件を表示）");
+        }
+        DrawString(295, 195, buf, C_CYAN);
+        DrawString(295, 220, "科目名                         点数       Grade", C_MUTED);
+
+        int firstIndex = (displayCount > 8) ? displayCount - 8 : 0;
+        int row = 0;
+        for (int i = firstIndex; i < displayCount; i++) {
+            sprintf(buf, "%d. %-27.27s %3d点       %c",
+                i + 1, displaySubjects[i].name, displaySubjects[i].mark, displaySubjects[i].grade);
+            DrawString(295, 255 + row * 32, buf, C_WHITE);
+            row++;
+        }
+        if (displayCount == 0) {
+            DrawString(295, 255, "登録されている科目はありません。", C_MUTED);
         }
 
-        double gpa = (totalCredit > 0) ? (double)totalPoint / totalCredit : 0.0;
+        DrawString(865, 195, "GPA結果", C_PURPLE);
+        if (selectedGpaBatchIndex >= 0 && selectedGpaBatchIndex < gpaBatchCount) {
+            GpaBatch* selected = &gpaBatches[selectedGpaBatchIndex];
+            sprintf(buf, "今回の登録科目数: %d", selected->subjectCount);
+            DrawString(865, 255, buf, C_WHITE);
+            sprintf(buf, "今回のTotal GPA: %.2f", selected->totalGpa);
+            DrawString(865, 310, buf, C_YELLOW);
+            sprintf(buf, "全体の科目数: %d", subCount);
+            DrawString(865, 385, buf, C_WHITE);
+            sprintf(buf, "Overall GPA: %.2f", CalculateOverallGpa());
+            DrawString(865, 425, buf, C_CYAN);
+        }
+        else {
+            sprintf(buf, "登録科目数: %d", subCount);
+            DrawString(865, 255, buf, C_WHITE);
+            sprintf(buf, "Overall GPA: %.2f / 4.00", CalculateOverallGpa());
+            DrawString(865, 310, buf, C_YELLOW);
+            sprintf(buf, "保存済み履歴: %d 回", gpaBatchCount);
+            DrawString(865, 385, buf, C_CYAN);
+            DrawString(865, 425, "最近の履歴", C_MUTED);
+            int historyStart = (gpaBatchCount > 3) ? gpaBatchCount - 3 : 0;
+            int historyRow = 0;
+            for (int h = historyStart; h < gpaBatchCount; h++) {
+                sprintf(buf, "#%d  %s  GPA %.2f", h + 1,
+                    gpaBatches[h].date, gpaBatches[h].totalGpa);
+                DrawString(865, 450 + historyRow * 24, buf, C_WHITE);
+                historyRow++;
+            }
+        }
 
-        DrawString(865, 195, "集計結果", C_PURPLE);
-        sprintf(buf, "科目数: %d", subCount);
-        DrawString(865, 245, buf, C_WHITE);
-        sprintf(buf, "合計ポイント: %d", totalPoint);
-        DrawString(865, 285, buf, C_WHITE);
-        sprintf(buf, "合計単位数: %d", totalCredit);
-        DrawString(865, 325, buf, C_WHITE);
-        sprintf(buf, "確定GPA: %.2f", gpa);
-        DrawString(865, 375, buf, C_ORANGE);
-
-        DrawButton(270, 550, 165, 38, "科目を追加", C_GREEN);
-        DrawButton(450, 550, 140, 38, "全削除", C_RED);
-        DrawString(615, 559, statusMsg, C_CYAN);
+        DrawButton(270, 550, 150, 38, "科目を追加", C_GREEN);
+        DrawButton(430, 550, 135, 38, "履歴を見る", C_PURPLE);
+        DrawButton(575, 550, 125, 38, "全体表示", C_CARD);
+        DrawButton(710, 550, 100, 38, "全削除", C_RED);
+        DrawString(830, 559, statusMsg, C_CYAN);
     }
     else if (screen == DICTIONARY) {
         DrawButton(270, 175, 115, 38, "単語追加", C_GREEN);
@@ -1056,31 +1085,74 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 
             // 成績・GPAイベント
             if (IsUserAuthenticated() && currentScreen == GPA && mousePressed) {
-                if (IsInside(mx, my, 270, 550, 165, 38)) {
-                    if (subCount >= MAX_SUBJECTS) {
-                        strcpy(statusMsg, "登録できる科目は最大8件までです。");
+                if (IsInside(mx, my, 270, 550, 150, 38)) {
+                    int subjectsToAdd = 0;
+                    int addedCount = 0;
+                    int mark = 0;
+                    SubjectInfo* newSubjects = NULL;
+
+                    if (!InputNumberDx("今回追加する科目数を入力してください（1～10）:", 1, 10, &subjectsToAdd)) {
+                        strcpy(statusMsg, "キャンセルしました。");
                     }
                     else {
-                        char subName[50] = "";
-                        int mark = 0, credit = 0;
-                        if (!InputTextDx("科目名を入力してください:", subName, 49)) {
-                            strcpy(statusMsg, "キャンセルしました。");
-                        }
-                        else if (!InputNumberDx("点数を入力してください（0?100）:", 0, 100, &mark)) {
-                            strcpy(statusMsg, "キャンセルしました。");
-                        }
-                        else if (!InputNumberDx("単位数を入力してください（1?4）:", 1, 4, &credit)) {
-                            strcpy(statusMsg, "キャンセルしました。");
+                        newSubjects = (SubjectInfo*)calloc((size_t)subjectsToAdd, sizeof(SubjectInfo));
+                        if (!newSubjects) {
+                            strcpy(statusMsg, "メモリを確保できませんでした。");
                         }
                         else {
-                            AddSubjectLogic(subName, mark, credit);
-                            strcpy(statusMsg, "科目を追加して gpa_result.txt に保存しました。");
+                            for (int i = 0; i < subjectsToAdd; i++) {
+                                char prompt[256];
+                                sprintf(prompt, "%d / %d 科目目：科目名を入力してください:", i + 1, subjectsToAdd);
+                                if (!InputTextDx(prompt, newSubjects[i].name, 49)) break;
+
+                                sprintf(prompt, "%s の点数を入力してください（0～100）:", newSubjects[i].name);
+                                if (!InputNumberDx(prompt, 0, 100, &mark)) break;
+
+                                newSubjects[i].mark = mark;
+                                newSubjects[i].grade = CalcGrade(mark);
+                                addedCount++;
+                            }
+
+                            if (addedCount > 0) {
+                                if (AddGpaBatchLogic(newSubjects, addedCount)) {
+                                    selectedGpaBatchIndex = gpaBatchCount - 1;
+                                    sprintf(statusMsg, "%d 科目を履歴 #%d として保存しました。今回のGPA: %.2f",
+                                        addedCount, gpaBatchCount, gpaBatches[gpaBatchCount - 1].totalGpa);
+                                }
+                                else {
+                                    strcpy(statusMsg, "GPA履歴の保存に失敗しました。");
+                                }
+                            }
+                            else {
+                                strcpy(statusMsg, "科目の登録をキャンセルしました。");
+                            }
+                            free(newSubjects);
                         }
                     }
                 }
-                else if (IsInside(mx, my, 450, 550, 140, 38)) {
+                else if (IsInside(mx, my, 430, 550, 135, 38)) {
+                    if (gpaBatchCount <= 0) {
+                        strcpy(statusMsg, "保存された履歴はありません。");
+                    }
+                    else {
+                        int historyNo = 0;
+                        if (InputNumberDx("表示する履歴番号を入力してください（1～保存回数）:", 1, gpaBatchCount, &historyNo)) {
+                            selectedGpaBatchIndex = historyNo - 1;
+                            sprintf(statusMsg, "履歴 #%d（%s）を表示中です。",
+                                historyNo, gpaBatches[selectedGpaBatchIndex].date);
+                        }
+                        else {
+                            strcpy(statusMsg, "履歴の選択をキャンセルしました。");
+                        }
+                    }
+                }
+                else if (IsInside(mx, my, 575, 550, 125, 38)) {
+                    selectedGpaBatchIndex = -1;
+                    strcpy(statusMsg, "全登録科目のGPAを表示中です。");
+                }
+                else if (IsInside(mx, my, 710, 550, 100, 38)) {
                     ClearGpaLogic();
-                    strcpy(statusMsg, "すべての科目データを削除しました。");
+                    strcpy(statusMsg, "すべてのGPA履歴を削除しました。");
                 }
             }
 
